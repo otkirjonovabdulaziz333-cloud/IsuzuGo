@@ -261,7 +261,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                           icon: <Truck className="w-4 h-4" />,
                           title: 'Yuk tashuvchi',
                           sub: 'Isuzu / yuk mashinasi haydovchisi',
-                          badge: '+2 bepul Key!',
+                          badge: 'Bepul foydalanish',
                           badgeColor: 'text-amber-700 bg-amber-100',
                         },
                         {

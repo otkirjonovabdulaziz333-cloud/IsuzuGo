@@ -5,19 +5,16 @@ const createTransporter = () => {
   const user = process.env.GMAIL_USER;
   const pass = process.env.GMAIL_PASS;
   if (!user || !pass || user === 'sizning_email@gmail.com') return null;
-  return nodemailer.createTransport({ service: 'gmail', auth: { user, pass } });
+  return nodemailer.createTransport({
+    service: 'gmail',
+    auth: { user, pass },
+    connectionTimeout: 7000,
+    greetingTimeout: 7000,
+    socketTimeout: 7000,
+  });
 };
 
-/**
- * OTP yuborish — login yoki to'lov uchun
- * @param {string} toEmail
- * @param {string} code
- * @param {string} fullName
- * @param {'auth'|'payment'} type
- */
 const sendOtpEmail = async (toEmail, code, fullName, type = 'auth') => {
-  const transporter = createTransporter();
-
   const isPayment = type === 'payment';
   const subject = isPayment
     ? `${code} — IsuzuGo to'lov tasdiqlash kodi`
@@ -74,14 +71,69 @@ const sendOtpEmail = async (toEmail, code, fullName, type = 'auth') => {
     </div>
   `;
 
+  // 1. HTTPS Webhook (Google Apps Script)
+  const rawWebhookUrl = process.env.EMAIL_WEBHOOK_URL || '';
+  const webhookUrl = rawWebhookUrl.trim().replace(/^\[?"?|"?\]$/g, '');
+  if (webhookUrl) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      const resp = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: toEmail, subject, html }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (resp.ok) {
+        console.log(`[EMAIL WEBHOOK] ✓ Yuborildi → ${toEmail}`);
+        return { success: true, mode: 'webhook' };
+      }
+      const errText = await resp.text();
+      console.error(`[EMAIL WEBHOOK] ✗ Xato:`, resp.status, errText);
+    } catch (err) {
+      console.error(`[EMAIL WEBHOOK] ✗ Xato:`, err.message);
+    }
+  }
+
+  // 2. Brevo HTTPS API
+  const brevoKey = process.env.BREVO_API_KEY;
+  if (brevoKey) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'accept': 'application/json',
+          'api-key': brevoKey,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: 'IsuzuGo Logistika', email: process.env.GMAIL_USER || 'no-reply@isuzugo.uz' },
+          to: [{ email: toEmail, name: fullName || toEmail }],
+          subject,
+          htmlContent: html,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (resp.ok) {
+        console.log(`[EMAIL BREVO] ✓ Yuborildi → ${toEmail}`);
+        return { success: true, mode: 'brevo' };
+      }
+      const errText = await resp.text();
+      console.error(`[EMAIL BREVO] ✗ Xato:`, resp.status, errText);
+    } catch (err) {
+      console.error(`[EMAIL BREVO] ✗ Xato:`, err.message);
+    }
+  }
+
+  // 3. Oddiy SMTP
+  const transporter = createTransporter();
   if (!transporter) {
-    const label = isPayment ? 'TO\'LOV OTP' : 'KIRISH OTP';
-    console.log(`\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
-    console.log(`⚡ [${label}] Gmail sozlanmagan — kodni server terminaldan o'qing:`);
-    console.log(`   Gmail : ${toEmail}`);
-    console.log(`   Kod   : [ ${code} ]`);
-    console.log(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`);
-    return { success: true, mode: 'console' };
+    console.error(`[EMAIL] ✗ Gmail/Webhook sozlanmagan! Kod: [ ${code} ] → ${toEmail}`);
+    return { success: false, mode: 'not_configured', error: 'Email xizmati sozlanmagan' };
   }
 
   try {
@@ -95,7 +147,6 @@ const sendOtpEmail = async (toEmail, code, fullName, type = 'auth') => {
     return { success: true, mode: 'smtp' };
   } catch (err) {
     console.error(`[EMAIL] ✗ Xato:`, err.message);
-    console.log(`[EMAIL FALLBACK] Kod: [ ${code} ] → ${toEmail}`);
     return { success: false, mode: 'failed', error: err.message };
   }
 };
