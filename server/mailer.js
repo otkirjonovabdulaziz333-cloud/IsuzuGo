@@ -151,4 +151,4 @@ const sendOtpEmail = async (toEmail, code, fullName, type = 'auth') => {
   }
 };
 
-module.exports = { sendOtpEmail };
+module.exports = { sendOtpEmail };  

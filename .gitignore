@@ -1,0 +1,9 @@
+node_modules/
+client/node_modules/
+client/dist/
+.env
+server/isuzugo.db
+server/uploads/*
+!server/uploads/.gitkeep
+*.log
+.DS_Store

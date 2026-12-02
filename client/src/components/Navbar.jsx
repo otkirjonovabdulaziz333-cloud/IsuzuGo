@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Truck, LogOut, ShieldCheck, Menu, X } from 'lucide-react';
+import { Truck, LogOut, ShieldCheck, Menu, X, BookOpen } from 'lucide-react';
 
-export const Navbar = ({ onOpenAuth, currentView, setView }) => {
+export const Navbar = ({ onOpenAuth, onOpenGuide, currentView, setView }) => {
   const { user, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -31,6 +31,13 @@ export const Navbar = ({ onOpenAuth, currentView, setView }) => {
 
           {/* Desktop Nav */}
           <div className="hidden md:flex items-center gap-4">
+            <button
+              onClick={onOpenGuide}
+              className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-600 px-3 py-2 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4" />
+              Qo‘llanma
+            </button>
             {user ? (
               <>
                 {user.role === 'admin' && (
@@ -83,6 +90,13 @@ export const Navbar = ({ onOpenAuth, currentView, setView }) => {
 
           {/* Mobile menu button */}
           <div className="flex md:hidden items-center gap-2">
+            <button
+              onClick={onOpenGuide}
+              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+              title="Qo'llanma"
+            >
+              <BookOpen className="w-5 h-5" />
+            </button>
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"

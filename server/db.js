@@ -49,6 +49,15 @@ if (process.env.DATABASE_URL) {
       )
     `);
 
+    // Eski dublikat emaillar bo'lsa tozalab, baza darajasida 1 Gmail = 1 hisob qilamiz
+    await pool.query(`
+      DELETE FROM users a USING users b
+      WHERE a.id > b.id AND LOWER(a.email) = LOWER(b.email)
+    `);
+    await pool.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users (LOWER(email))
+    `);
+
     await pool.query(`
       CREATE TABLE IF NOT EXISTS otp_codes (
         id SERIAL PRIMARY KEY,
@@ -155,6 +164,9 @@ if (process.env.DATABASE_URL) {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
     `);
+
+    await run(`DELETE FROM users WHERE id NOT IN (SELECT MIN(id) FROM users GROUP BY LOWER(email))`);
+    await run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users (LOWER(email))`);
 
     await run(`
       CREATE TABLE IF NOT EXISTS otp_codes (

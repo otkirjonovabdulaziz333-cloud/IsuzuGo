@@ -5,13 +5,15 @@ import { AuthModal } from './components/AuthModal';
 import { CarrierCabinet } from './components/CarrierCabinet';
 import { BrokerCabinet } from './components/BrokerCabinet';
 import { AdminPanel } from './components/AdminPanel';
-import { Truck } from 'lucide-react';
+import { GuideModal } from './components/GuideModal';
+import { Truck, BookOpen } from 'lucide-react';
 
 const MainContent = () => {
   const { user, loading } = useAuth();
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState('register');
+  const [guideOpen, setGuideOpen] = useState(false);
   const [view, setView] = useState('home');
 
   const openAuth = (mode = 'register') => {
@@ -33,7 +35,7 @@ const MainContent = () => {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-between">
       <div>
-        <Navbar onOpenAuth={openAuth} currentView={view} setView={setView} />
+        <Navbar onOpenAuth={openAuth} onOpenGuide={() => setGuideOpen(true)} currentView={view} setView={setView} />
 
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           {view === 'admin' && user?.role === 'admin' ? (
@@ -91,6 +93,13 @@ const MainContent = () => {
 
           <div className="pt-6 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-500 gap-2">
             <p>© {new Date().getFullYear()} IsuzuGo. Barcha huquqlar himoyalangan.</p>
+            <button
+              onClick={() => setGuideOpen(true)}
+              className="flex items-center gap-1.5 text-slate-300 hover:text-blue-400 font-semibold cursor-pointer transition-colors"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Foydalanish qo‘llanmasi</span>
+            </button>
             <p className="text-slate-400">
               Developed by{' '}
               <span className="text-blue-400 font-semibold">Abdulaziz Otkirjonov</span>
@@ -103,6 +112,11 @@ const MainContent = () => {
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         initialMode={authMode}
+      />
+
+      <GuideModal
+        isOpen={guideOpen}
+        onClose={() => setGuideOpen(false)}
       />
     </div>
   );

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { 
   X, Mail, Phone, User, Key, CheckCircle2, ShieldAlert, ArrowRight, 
@@ -27,11 +27,32 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
+  useEffect(() => {
+    if (isOpen) {
+      setMode(initialMode);
+      setStep(1);
+      setFullName('');
+      setPhone('+998 ');
+      setEmail('');
+      setRole('carrier');
+      setAdminPassword('');
+      setShowAdminPass(false);
+      setOtpCode('');
+      setError('');
+      setSuccessMsg('');
+    }
+  }, [isOpen, initialMode]);
+
   if (!isOpen) return null;
 
   const resetAll = () => {
     setStep(1);
+    setFullName('');
+    setPhone('+998 ');
+    setEmail('');
+    setRole('carrier');
     setOtpCode('');
+    setAdminPassword('');
     setError('');
     setSuccessMsg('');
   };
@@ -231,7 +252,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
 
           ) : step === 1 ? (
             /* STEP 1: Ma'lumotlarni kiritish */
-            <form onSubmit={handleSendOtp} className="space-y-4">
+            <form onSubmit={handleSendOtp} autoComplete="off" className="space-y-4">
               {mode === 'register' && (
                 <>
                   <div>
@@ -243,6 +264,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                       <input
                         type="text"
                         required
+                        autoComplete="off"
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder="Masalan: Jamshid Aliyev"
