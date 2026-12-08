@@ -4,7 +4,7 @@ require('dotenv').config();
 let db;
 
 if (process.env.DATABASE_URL) {
-  // ── POSTGRESQL (Render / Neon.tech) ──────────────────────────
+  // ── POSTGRESQL (Neon.tech / Render) ──────────────────────────
   const { Pool } = require('pg');
   const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
@@ -12,7 +12,6 @@ if (process.env.DATABASE_URL) {
   });
 
   const query = async (sql, params = []) => {
-    // Convert SQLite ? placeholders to PostgreSQL $1 $2 ...
     let i = 0;
     const pgSql = sql.replace(/\?/g, () => `$${++i}`);
     const res = await pool.query(pgSql, params);
@@ -22,7 +21,6 @@ if (process.env.DATABASE_URL) {
   const run = async (sql, params = []) => {
     let i = 0;
     const pgSql = sql.replace(/\?/g, () => `$${++i}`);
-    // For INSERT return lastID
     const returning = pgSql.trim().toUpperCase().startsWith('INSERT')
       ? ' RETURNING id'
       : '';
@@ -41,27 +39,53 @@ if (process.env.DATABASE_URL) {
         id SERIAL PRIMARY KEY,
         full_name TEXT NOT NULL,
         phone TEXT UNIQUE NOT NULL,
-        email TEXT NOT NULL,
+        email TEXT DEFAULT '',
         role TEXT NOT NULL CHECK(role IN ('broker', 'carrier', 'admin')),
         is_verified INTEGER DEFAULT 0,
         is_blocked INTEGER DEFAULT 0,
+        telegram_chat_id TEXT DEFAULT '',
+        truck_model TEXT DEFAULT '',
+        truck_plate TEXT DEFAULT '',
+        truck_capacity TEXT DEFAULT '',
+        doc_status TEXT DEFAULT 'none',
+        doc_info TEXT DEFAULT '',
+        doc_image TEXT DEFAULT '',
+        rating_avg REAL DEFAULT 0,
+        rating_count INTEGER DEFAULT 0,
+        blacklist_reason TEXT DEFAULT '',
         created_at TIMESTAMPTZ DEFAULT NOW()
       )
     `);
 
-    // Eski dublikat emaillar bo'lsa tozalab, baza darajasida 1 Gmail = 1 hisob qilamiz
+    // Mavjud jadvallarga yangi ustunlarni xavfsiz qo'shish (ma'lumotlar saqlanadi!)
+    const userCols = [
+      "telegram_chat_id TEXT DEFAULT ''",
+      "truck_model TEXT DEFAULT ''",
+      "truck_plate TEXT DEFAULT ''",
+      "truck_capacity TEXT DEFAULT ''",
+      "doc_status TEXT DEFAULT 'none'",
+      "doc_info TEXT DEFAULT ''",
+      "doc_image TEXT DEFAULT ''",
+      "rating_avg REAL DEFAULT 0",
+      "rating_count INTEGER DEFAULT 0",
+      "blacklist_reason TEXT DEFAULT ''",
+    ];
+    for (const col of userCols) {
+      await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${col}`);
+    }
+
+    // Faqat bo'sh bo'lmagan emaillar uchun UNIQUE indeks (Telegram orqali emailsiz kirishga ruxsat)
+    await pool.query(`DROP INDEX IF EXISTS idx_users_email_unique`);
     await pool.query(`
-      DELETE FROM users a USING users b
-      WHERE a.id > b.id AND LOWER(a.email) = LOWER(b.email)
-    `);
-    await pool.query(`
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users (LOWER(email))
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique
+      ON users (LOWER(email))
+      WHERE email IS NOT NULL AND email <> ''
     `);
 
     await pool.query(`
       CREATE TABLE IF NOT EXISTS otp_codes (
         id SERIAL PRIMARY KEY,
-        email TEXT NOT NULL,
+        email TEXT DEFAULT '',
         phone TEXT NOT NULL,
         code TEXT NOT NULL,
         role TEXT NOT NULL,
@@ -87,7 +111,54 @@ if (process.env.DATABASE_URL) {
         price TEXT NOT NULL,
         contact_phone TEXT NOT NULL,
         notes TEXT,
-        status TEXT DEFAULT 'active' CHECK(status IN ('active', 'closed')),
+        status TEXT DEFAULT 'active',
+        assigned_carrier_id INTEGER,
+        assigned_carrier_name TEXT DEFAULT '',
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS assigned_carrier_id INTEGER`);
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS assigned_carrier_name TEXT DEFAULT ''`);
+    await pool.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check`);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS order_bids (
+        id SERIAL PRIMARY KEY,
+        order_id INTEGER NOT NULL,
+        carrier_id INTEGER NOT NULL,
+        carrier_name TEXT NOT NULL,
+        carrier_phone TEXT NOT NULL,
+        proposed_price TEXT DEFAULT '',
+        note TEXT DEFAULT '',
+        status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'accepted', 'rejected')),
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE(order_id, carrier_id)
+      )
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS reviews (
+        id SERIAL PRIMARY KEY,
+        order_id INTEGER NOT NULL,
+        from_user_id INTEGER NOT NULL,
+        from_user_name TEXT NOT NULL,
+        to_user_id INTEGER NOT NULL,
+        rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+        comment TEXT DEFAULT '',
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE(order_id, from_user_id)
+      )
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS reports (
+        id SERIAL PRIMARY KEY,
+        reporter_id INTEGER NOT NULL,
+        reporter_name TEXT NOT NULL,
+        target_user_id INTEGER NOT NULL,
+        target_user_name TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        status TEXT DEFAULT 'open' CHECK(status IN ('open', 'resolved')),
         created_at TIMESTAMPTZ DEFAULT NOW()
       )
     `);
@@ -99,7 +170,6 @@ if (process.env.DATABASE_URL) {
       )
     `);
 
-    // online_sessions — kim online ekanini kuzatish uchun
     await pool.query(`
       CREATE TABLE IF NOT EXISTS online_sessions (
         user_id INTEGER PRIMARY KEY,
@@ -107,13 +177,11 @@ if (process.env.DATABASE_URL) {
       )
     `);
 
-    // Default settings
     await pool.query(`
       INSERT INTO settings (key, value) VALUES ('support_phone', '+998 71 200 45 45')
       ON CONFLICT (key) DO NOTHING
     `);
 
-    // Admin user
     const admin = await get(`SELECT * FROM users WHERE role = 'admin'`);
     if (!admin) {
       await run(
@@ -122,7 +190,7 @@ if (process.env.DATABASE_URL) {
       );
     }
 
-    console.log('✅ PostgreSQL baza ulandi va jadvallar yaratildi');
+    console.log('✅ PostgreSQL baza ulandi va jadvallar tayyor');
   };
 
   db = { query, run, get, initDB, pool };
@@ -151,27 +219,61 @@ if (process.env.DATABASE_URL) {
       sqliteDb.get(sql, params, (err, row) => (err ? reject(err) : resolve(row)))
     );
 
+  const ensureSqliteCol = async (table, colDef) => {
+    const colName = colDef.split(' ')[0];
+    const cols = await query(`PRAGMA table_info(${table})`);
+    if (!cols.some(c => c.name === colName)) {
+      await run(`ALTER TABLE ${table} ADD COLUMN ${colDef}`);
+    }
+  };
+
   const initDB = async () => {
     await run(`
       CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         full_name TEXT NOT NULL,
         phone TEXT UNIQUE NOT NULL,
-        email TEXT NOT NULL,
+        email TEXT DEFAULT '',
         role TEXT NOT NULL CHECK(role IN ('broker', 'carrier', 'admin')),
         is_verified INTEGER DEFAULT 0,
         is_blocked INTEGER DEFAULT 0,
+        telegram_chat_id TEXT DEFAULT '',
+        truck_model TEXT DEFAULT '',
+        truck_plate TEXT DEFAULT '',
+        truck_capacity TEXT DEFAULT '',
+        doc_status TEXT DEFAULT 'none',
+        doc_info TEXT DEFAULT '',
+        doc_image TEXT DEFAULT '',
+        rating_avg REAL DEFAULT 0,
+        rating_count INTEGER DEFAULT 0,
+        blacklist_reason TEXT DEFAULT '',
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
     `);
 
-    await run(`DELETE FROM users WHERE id NOT IN (SELECT MIN(id) FROM users GROUP BY LOWER(email))`);
-    await run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users (LOWER(email))`);
+    const userCols = [
+      "telegram_chat_id TEXT DEFAULT ''",
+      "truck_model TEXT DEFAULT ''",
+      "truck_plate TEXT DEFAULT ''",
+      "truck_capacity TEXT DEFAULT ''",
+      "doc_status TEXT DEFAULT 'none'",
+      "doc_info TEXT DEFAULT ''",
+      "doc_image TEXT DEFAULT ''",
+      "rating_avg REAL DEFAULT 0",
+      "rating_count INTEGER DEFAULT 0",
+      "blacklist_reason TEXT DEFAULT ''",
+    ];
+    for (const col of userCols) {
+      await ensureSqliteCol('users', col);
+    }
+
+    await run(`DROP INDEX IF EXISTS idx_users_email_unique`);
+    await run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users (LOWER(email)) WHERE email IS NOT NULL AND email <> ''`);
 
     await run(`
       CREATE TABLE IF NOT EXISTS otp_codes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        email TEXT NOT NULL,
+        email TEXT DEFAULT '',
         phone TEXT NOT NULL,
         code TEXT NOT NULL,
         role TEXT NOT NULL,
@@ -197,9 +299,55 @@ if (process.env.DATABASE_URL) {
         price TEXT NOT NULL,
         contact_phone TEXT NOT NULL,
         notes TEXT,
-        status TEXT DEFAULT 'active' CHECK(status IN ('active', 'closed')),
+        status TEXT DEFAULT 'active',
+        assigned_carrier_id INTEGER,
+        assigned_carrier_name TEXT DEFAULT '',
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (broker_id) REFERENCES users(id)
+      )
+    `);
+    await ensureSqliteCol('orders', 'assigned_carrier_id INTEGER');
+    await ensureSqliteCol('orders', "assigned_carrier_name TEXT DEFAULT ''");
+
+    await run(`
+      CREATE TABLE IF NOT EXISTS order_bids (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        order_id INTEGER NOT NULL,
+        carrier_id INTEGER NOT NULL,
+        carrier_name TEXT NOT NULL,
+        carrier_phone TEXT NOT NULL,
+        proposed_price TEXT DEFAULT '',
+        note TEXT DEFAULT '',
+        status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'accepted', 'rejected')),
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(order_id, carrier_id)
+      )
+    `);
+
+    await run(`
+      CREATE TABLE IF NOT EXISTS reviews (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        order_id INTEGER NOT NULL,
+        from_user_id INTEGER NOT NULL,
+        from_user_name TEXT NOT NULL,
+        to_user_id INTEGER NOT NULL,
+        rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+        comment TEXT DEFAULT '',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(order_id, from_user_id)
+      )
+    `);
+
+    await run(`
+      CREATE TABLE IF NOT EXISTS reports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        reporter_id INTEGER NOT NULL,
+        reporter_name TEXT NOT NULL,
+        target_user_id INTEGER NOT NULL,
+        target_user_name TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        status TEXT DEFAULT 'open' CHECK(status IN ('open', 'resolved')),
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
     `);
 
@@ -217,13 +365,11 @@ if (process.env.DATABASE_URL) {
       )
     `);
 
-    // Default settings
     const sp = await get(`SELECT value FROM settings WHERE key = 'support_phone'`);
     if (!sp) {
       await run(`INSERT INTO settings (key, value) VALUES ('support_phone', '+998 71 200 45 45')`);
     }
 
-    // Admin
     const admin = await get(`SELECT * FROM users WHERE role = 'admin'`);
     if (!admin) {
       await run(

@@ -2,16 +2,18 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import {
   ShieldCheck, Users, Settings, RotateCw, CheckCircle2, XCircle,
-  TrendingUp, Truck, Briefcase, Activity, Trash2, UserX, UserCheck, Package, Lock, Eye, EyeOff
+  TrendingUp, Truck, Briefcase, Activity, Trash2, UserX, UserCheck, Package, Lock, Eye, EyeOff,
+  FileCheck, Flag
 } from 'lucide-react';
 
 export const AdminPanel = () => {
   const { token } = useAuth();
 
-  const [activeTab, setActiveTab] = useState('stats'); // 'stats' | 'users' | 'orders' | 'settings'
+  const [activeTab, setActiveTab] = useState('stats'); // 'stats' | 'users' | 'orders' | 'verifications' | 'reports' | 'settings'
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [reports, setReports] = useState([]);
   const [settings, setSettings] = useState({ support_phone: '' });
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
@@ -64,10 +66,21 @@ export const AdminPanel = () => {
     } catch (e) { console.error(e); }
   };
 
+  const loadReports = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/admin/reports', { headers: { Authorization: `Bearer ${token}` } });
+      const data = await res.json();
+      setReports(Array.isArray(data) ? data : []);
+    } catch (e) { console.error(e); }
+    finally { setLoading(false); }
+  };
+
   useEffect(() => {
     loadStats();
-    if (activeTab === 'users') loadUsers();
+    if (activeTab === 'users' || activeTab === 'verifications') loadUsers();
     else if (activeTab === 'orders') loadOrders();
+    else if (activeTab === 'reports') loadReports();
     else if (activeTab === 'settings') loadSettings();
   }, [activeTab, token]);
 
@@ -114,6 +127,33 @@ export const AdminPanel = () => {
       if (res.ok) { showMsg('success', 'E\'lon o\'chirildi'); loadOrders(); loadStats(); }
     } catch (e) { showMsg('error', 'Xatolik'); }
     finally { setActionLoading(false); }
+  };
+
+  const handleVerifyDoc = async (userId, status) => {
+    setActionLoading(true);
+    try {
+      const res = await fetch(`/api/admin/verifications/${userId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ status }),
+      });
+      if (res.ok) {
+        showMsg('success', status === 'verified' ? 'Foydalanuvchi tasdiqlandi ✓' : 'Hujjat rad etildi');
+        loadUsers();
+        loadStats();
+      }
+    } catch (e) { showMsg('error', 'Xatolik'); }
+    finally { setActionLoading(false); }
+  };
+
+  const handleResolveReport = async (reportId) => {
+    try {
+      const res = await fetch(`/api/admin/reports/${reportId}/resolve`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) { showMsg('success', 'Shikoyat ko‘rib chiqildi'); loadReports(); loadStats(); }
+    } catch (e) { showMsg('error', 'Xatolik'); }
   };
 
   const handleSaveSettings = async (e) => {
@@ -208,7 +248,9 @@ export const AdminPanel = () => {
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
         {[
           { key: 'stats', label: 'Statistika', icon: TrendingUp },
-          { key: 'users', label: `Foydalanuvchilar`, icon: Users },
+          { key: 'users', label: 'Foydalanuvchilar', icon: Users },
+          { key: 'verifications', label: `Verifikatsiya (${stats?.pending_docs || 0})`, icon: FileCheck },
+          { key: 'reports', label: `Shikoyatlar (${stats?.open_reports || 0})`, icon: Flag },
           { key: 'orders', label: 'E\'lonlar', icon: Package },
           { key: 'settings', label: 'Sozlamalar', icon: Settings },
         ].map(tab => (
@@ -425,6 +467,95 @@ export const AdminPanel = () => {
               </table>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* VERIFICATIONS TAB */}
+      {activeTab === 'verifications' && (
+        <div className="space-y-4">
+          <h3 className="text-sm font-bold text-slate-800">Hujjat va mashina verifikatsiyasi so‘rovlari</h3>
+          {users.filter(u => u.doc_status === 'pending' || u.doc_info || u.truck_plate).length === 0 ? (
+            <div className="bg-white rounded-2xl p-8 text-center border border-slate-200 text-xs text-slate-500">
+              Hozircha verifikatsiya so‘rovlari yo‘q
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {users.filter(u => u.doc_status !== 'none' || u.doc_info || u.truck_plate).map(u => (
+                <div key={u.id} className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs space-y-3 text-xs">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="font-bold text-sm text-slate-900">{u.full_name}</div>
+                      <div className="font-mono text-slate-500">{u.phone}</div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      u.doc_status === 'verified' ? 'bg-emerald-100 text-emerald-700'
+                        : u.doc_status === 'pending' ? 'bg-amber-100 text-amber-800'
+                        : 'bg-red-100 text-red-700'
+                    }`}>
+                      {u.doc_status}
+                    </span>
+                  </div>
+                  {(u.truck_model || u.truck_plate) && (
+                    <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                      🚛 {u.truck_model} · <b>{u.truck_plate}</b> · {u.truck_capacity}
+                    </div>
+                  )}
+                  {u.doc_info && <div>Hujjat: <b>{u.doc_info}</b></div>}
+                  {u.doc_image && (
+                    <img src={u.doc_image} alt="Hujjat" className="w-full max-h-48 object-contain rounded-xl border border-slate-200 bg-slate-50" />
+                  )}
+                  <div className="flex gap-2">
+                    <button onClick={() => handleVerifyDoc(u.id, 'verified')} disabled={actionLoading}
+                      className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">
+                      ✓ Tasdiqlash
+                    </button>
+                    <button onClick={() => handleVerifyDoc(u.id, 'rejected')} disabled={actionLoading}
+                      className="flex-1 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-bold cursor-pointer">
+                      ✕ Rad etish
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* REPORTS / BLACKLIST TAB */}
+      {activeTab === 'reports' && (
+        <div className="space-y-4">
+          <h3 className="text-sm font-bold text-slate-800">Shikoyatlar va Qora ro‘yxat ({reports.length})</h3>
+          {reports.length === 0 ? (
+            <div className="bg-white rounded-2xl p-8 text-center border border-slate-200 text-xs text-slate-500">
+              Hozircha shikoyatlar yo‘q
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {reports.map(r => (
+                <div key={r.id} className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                  <div className="space-y-1">
+                    <div>
+                      <b>{r.reporter_name}</b> → <b className="text-red-700">{r.target_user_name}</b> ustidan shikoyat
+                    </div>
+                    <p className="text-slate-600 bg-red-50/60 p-2 rounded-lg border border-red-100">{r.reason}</p>
+                    <span className="text-[10px] text-slate-400">{new Date(r.created_at).toLocaleString('uz-UZ')}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button onClick={() => handleBlockUser(r.target_user_id, false)}
+                      className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold cursor-pointer">
+                      Bloklash (Qora ro‘yxat)
+                    </button>
+                    {r.status === 'open' && (
+                      <button onClick={() => handleResolveReport(r.id)}
+                        className="px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 font-bold border border-emerald-200 cursor-pointer">
+                        Yopish
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

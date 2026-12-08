@@ -1,20 +1,40 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Truck, LogOut, ShieldCheck, Menu, X, BookOpen } from 'lucide-react';
+import { useLang } from '../context/LanguageContext';
+import { Truck, LogOut, ShieldCheck, Menu, X, BookOpen, UserCheck } from 'lucide-react';
 
-export const Navbar = ({ onOpenAuth, onOpenGuide, currentView, setView }) => {
+export const Navbar = ({ onOpenAuth, onOpenGuide, onOpenProfile, currentView, setView }) => {
   const { user, logout } = useAuth();
+  const { lang, changeLang, t } = useLang();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const LangButtons = () => (
+    <div className="flex items-center bg-slate-100 p-0.5 rounded-lg text-[11px] font-bold">
+      {[
+        { code: 'uz', label: "O'zb" },
+        { code: 'uz_cyrl', label: 'Ўзб' },
+        { code: 'ru', label: 'Рус' },
+      ].map((l) => (
+        <button
+          key={l.code}
+          type="button"
+          onClick={() => changeLang(l.code)}
+          className={`px-2 py-1 rounded-md cursor-pointer transition-all ${
+            lang === l.code ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          {l.label}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
-          <div
-            onClick={() => setView('home')}
-            className="flex items-center gap-2.5 cursor-pointer group"
-          >
+          <div onClick={() => setView('home')} className="flex items-center gap-2.5 cursor-pointer group">
             <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform">
               <Truck className="w-6 h-6" />
             </div>
@@ -24,25 +44,41 @@ export const Navbar = ({ onOpenAuth, onOpenGuide, currentView, setView }) => {
                 <span className="text-2xl font-black tracking-tight text-blue-600">Go</span>
               </div>
               <p className="text-[10px] font-medium text-slate-500 -mt-1 tracking-wider uppercase">
-                O'zbekiston Yuk Portali
+                {t('brandSub')}
               </p>
             </div>
           </div>
 
           {/* Desktop Nav */}
-          <div className="hidden md:flex items-center gap-4">
+          <div className="hidden md:flex items-center gap-3">
+            <LangButtons />
+
             <button
               onClick={onOpenGuide}
               className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-600 px-3 py-2 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
             >
               <BookOpen className="w-4 h-4" />
-              Qo‘llanma
+              {t('guide')}
             </button>
+
             {user ? (
               <>
+                {user.role !== 'admin' && (
+                  <button
+                    onClick={onOpenProfile}
+                    className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition-all cursor-pointer"
+                  >
+                    <UserCheck className="w-4 h-4 text-blue-600" />
+                    <span>{t('profile')}</span>
+                    {user.doc_status === 'verified' && (
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    )}
+                  </button>
+                )}
+
                 {user.role === 'admin' && (
                   <button
-                    onClick={() => setView('admin')}
+                    onClick={() => setView(currentView === 'admin' ? 'home' : 'admin')}
                     className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border transition-all cursor-pointer ${
                       currentView === 'admin'
                         ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
@@ -50,7 +86,7 @@ export const Navbar = ({ onOpenAuth, onOpenGuide, currentView, setView }) => {
                     }`}
                   >
                     <ShieldCheck className="w-4 h-4" />
-                    Admin Panel
+                    {t('adminPanel')}
                   </button>
                 )}
 
@@ -58,12 +94,12 @@ export const Navbar = ({ onOpenAuth, onOpenGuide, currentView, setView }) => {
                   <div className="text-right">
                     <p className="text-xs font-bold text-slate-800 leading-tight">{user.full_name}</p>
                     <span className="inline-block text-[10px] font-semibold uppercase tracking-wider text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">
-                      {user.role === 'carrier' ? 'Yuk tashuvchi' : user.role === 'broker' ? 'Broker / Dispetcher' : 'Administrator'}
+                      {user.role === 'carrier' ? t('carrierRole') : user.role === 'broker' ? t('brokerRole') : t('adminRole')}
                     </span>
                   </div>
                   <button
                     onClick={logout}
-                    title="Chiqish"
+                    title={t('logout')}
                     className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                   >
                     <LogOut className="w-4 h-4" />
@@ -71,32 +107,26 @@ export const Navbar = ({ onOpenAuth, onOpenGuide, currentView, setView }) => {
                 </div>
               </>
             ) : (
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
                 <button
                   onClick={() => onOpenAuth('login')}
                   className="text-xs font-semibold text-slate-700 hover:text-blue-600 px-3 py-2 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
                 >
-                  Kirish
+                  {t('login')}
                 </button>
                 <button
                   onClick={() => onOpenAuth('register')}
                   className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-xl shadow-sm hover:shadow transition-all cursor-pointer"
                 >
-                  Ro'yxatdan o'tish
+                  {t('register')}
                 </button>
               </div>
             )}
           </div>
 
-          {/* Mobile menu button */}
-          <div className="flex md:hidden items-center gap-2">
-            <button
-              onClick={onOpenGuide}
-              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
-              title="Qo'llanma"
-            >
-              <BookOpen className="w-5 h-5" />
-            </button>
+          {/* Mobile controls */}
+          <div className="flex md:hidden items-center gap-1.5">
+            <LangButtons />
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
@@ -109,7 +139,15 @@ export const Navbar = ({ onOpenAuth, onOpenGuide, currentView, setView }) => {
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-slate-200 bg-white px-4 pt-3 pb-6 space-y-3 shadow-xl animate-in slide-in-from-top duration-200">
+        <div className="md:hidden border-t border-slate-200 bg-white px-4 pt-3 pb-6 space-y-3 shadow-xl">
+          <button
+            onClick={() => { onOpenGuide(); setMobileMenuOpen(false); }}
+            className="w-full flex items-center justify-center gap-2 bg-slate-100 text-slate-700 font-semibold py-2.5 rounded-xl text-sm"
+          >
+            <BookOpen className="w-4 h-4" />
+            {t('guide')}
+          </button>
+
           {user ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -117,7 +155,7 @@ export const Navbar = ({ onOpenAuth, onOpenGuide, currentView, setView }) => {
                   <p className="text-sm font-bold text-slate-900">{user.full_name}</p>
                   <p className="text-xs text-slate-500">{user.phone}</p>
                   <span className="inline-block mt-1 text-[11px] font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded">
-                    {user.role === 'carrier' ? 'Yuk tashuvchi' : user.role === 'broker' ? 'Broker / Dispetcher' : 'Administrator'}
+                    {user.role === 'carrier' ? t('carrierRole') : user.role === 'broker' ? t('brokerRole') : t('adminRole')}
                   </span>
                 </div>
                 <button
@@ -125,17 +163,27 @@ export const Navbar = ({ onOpenAuth, onOpenGuide, currentView, setView }) => {
                   className="flex items-center gap-1 text-xs text-red-600 font-medium bg-red-50 px-3 py-1.5 rounded-lg"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  Chiqish
+                  {t('logout')}
                 </button>
               </div>
 
+              {user.role !== 'admin' && (
+                <button
+                  onClick={() => { onOpenProfile(); setMobileMenuOpen(false); }}
+                  className="w-full flex items-center justify-center gap-2 bg-blue-50 text-blue-700 border border-blue-200 font-bold py-2.5 rounded-xl text-sm"
+                >
+                  <UserCheck className="w-4 h-4" />
+                  {t('profile')} (Verifikatsiya)
+                </button>
+              )}
+
               {user.role === 'admin' && (
                 <button
-                  onClick={() => { setView('admin'); setMobileMenuOpen(false); }}
+                  onClick={() => { setView(currentView === 'admin' ? 'home' : 'admin'); setMobileMenuOpen(false); }}
                   className="w-full flex items-center justify-center gap-2 bg-purple-600 text-white font-medium py-2.5 rounded-xl text-sm"
                 >
                   <ShieldCheck className="w-4 h-4" />
-                  Admin Panelga o'tish
+                  {t('adminPanel')}
                 </button>
               )}
             </div>
@@ -145,13 +193,13 @@ export const Navbar = ({ onOpenAuth, onOpenGuide, currentView, setView }) => {
                 onClick={() => { onOpenAuth('login'); setMobileMenuOpen(false); }}
                 className="w-full text-center py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm"
               >
-                Kirish
+                {t('login')}
               </button>
               <button
                 onClick={() => { onOpenAuth('register'); setMobileMenuOpen(false); }}
                 className="w-full text-center py-2.5 rounded-xl bg-blue-600 text-white font-semibold text-sm shadow-sm"
               >
-                Ro'yxatdan o'tish
+                {t('register')}
               </button>
             </div>
           )}

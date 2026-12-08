@@ -4,7 +4,8 @@ import { REGIONS_DATA, BODY_TYPES } from '../data/regions';
 import { 
   PlusCircle, ListOrdered, Globe2, Truck, MapPin, 
   CheckCircle, XCircle, Trash2, Calendar, Phone, 
-  RotateCw, CheckCircle2, AlertCircle, EyeOff 
+  RotateCw, CheckCircle2, AlertCircle, EyeOff,
+  Users, Star, ShieldCheck, X, Flag, PhoneCall
 } from 'lucide-react';
 
 export const BrokerCabinet = () => {
@@ -31,6 +32,89 @@ export const BrokerCabinet = () => {
   const [myOrders, setMyOrders] = useState([]);
   const [allOrders, setAllOrders] = useState([]);
   const [loading, setLoading] = useState(false);
+
+  // Workflow: Bids, Assign, Complete, Review, Report
+  const [bidsModalOrder, setBidsModalOrder] = useState(null);
+  const [orderBids, setOrderBids] = useState([]);
+  const [bidsLoading, setBidsLoading] = useState(false);
+  const [reviewOrder, setReviewOrder] = useState(null);
+  const [ratingVal, setRatingVal] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reportTarget, setReportTarget] = useState(null);
+  const [reportReason, setReportReason] = useState('');
+
+  const openBidsModal = async (ord) => {
+    setBidsModalOrder(ord);
+    setBidsLoading(true);
+    try {
+      const res = await fetch(`/api/orders/${ord.id}/bids`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      setOrderBids(Array.isArray(data) ? data : []);
+    } catch (e) { console.error(e); }
+    finally { setBidsLoading(false); }
+  };
+
+  const handleAssignDriver = async (orderId, carrierId) => {
+    try {
+      const res = await fetch(`/api/orders/${orderId}/assign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ carrier_id: carrierId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setFormMsg({ type: 'success', text: data.message });
+      setBidsModalOrder(null);
+      loadMyOrders();
+    } catch (e) { alert(e.message); }
+  };
+
+  const handleCompleteOrder = async (orderId) => {
+    try {
+      const res = await fetch(`/api/orders/${orderId}/complete`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setFormMsg({ type: 'success', text: data.message });
+      loadMyOrders();
+    } catch (e) { alert(e.message); }
+  };
+
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await fetch(`/api/orders/${reviewOrder.id}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ rating: ratingVal, comment: reviewComment }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setReviewOrder(null);
+      setReviewComment('');
+      alert(data.message);
+    } catch (e) { alert(e.message); }
+  };
+
+  const handleSubmitReport = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ target_user_id: reportTarget.id, reason: reportReason }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setReportTarget(null);
+      setReportReason('');
+      alert(data.message);
+    } catch (e) { alert(e.message); }
+  };
 
   const regionNames = Object.keys(REGIONS_DATA);
 
@@ -469,12 +553,19 @@ export const BrokerCabinet = () => {
                       <div className="flex items-center justify-between gap-2 mb-3">
                         <span
                           className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
-                            isActive
+                            ord.status === 'active'
                               ? 'bg-emerald-100 text-emerald-800'
+                              : ord.status === 'assigned'
+                              ? 'bg-blue-100 text-blue-800'
+                              : ord.status === 'completed'
+                              ? 'bg-purple-100 text-purple-800'
                               : 'bg-slate-200 text-slate-700'
                           }`}
                         >
-                          {isActive ? '● Faol (Yuk ochiq)' : '✓ Yuk olindi (Yopilgan)'}
+                          {ord.status === 'active' ? '● Faol (Yuk ochiq)'
+                            : ord.status === 'assigned' ? `🚛 Haydovchi: ${ord.assigned_carrier_name}`
+                            : ord.status === 'completed' ? '✓ Yetkazildi (Yakunlandi)'
+                            : 'Yopilgan'}
                         </span>
                         <button
                           onClick={() => handleDeleteOrder(ord.id)}
@@ -505,28 +596,66 @@ export const BrokerCabinet = () => {
                       </div>
                     </div>
 
-                    {/* Change Status Button */}
-                    <div className="mt-4 pt-3 border-t border-slate-100">
+                    {/* Workflow & Status Buttons */}
+                    <div className="mt-4 pt-3 border-t border-slate-100 space-y-2">
                       <button
-                        onClick={() => handleToggleStatus(ord.id, ord.status)}
-                        className={`w-full py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                          isActive
-                            ? 'bg-slate-800 hover:bg-slate-900 text-white'
-                            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                        }`}
+                        onClick={() => openBidsModal(ord)}
+                        className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        {isActive ? (
-                          <>
-                            <XCircle className="w-3.5 h-3.5" />
-                            <span>"Yuk olindi" ga o‘tkazish (Yopish)</span>
-                          </>
-                        ) : (
-                          <>
-                            <CheckCircle className="w-3.5 h-3.5" />
-                            <span>Qaytadan faollashtirish</span>
-                          </>
-                        )}
+                        <Users className="w-3.5 h-3.5" />
+                        <span>Haydovchi takliflari ({ord.bids_count || 0})</span>
                       </button>
+
+                      {ord.status === 'assigned' && (
+                        <button
+                          onClick={() => handleCompleteOrder(ord.id)}
+                          className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-purple-600 hover:bg-purple-700 text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Yetkazildi (Yakunlash)</span>
+                        </button>
+                      )}
+
+                      {ord.status === 'completed' && ord.assigned_carrier_id && (
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => { setReviewOrder(ord); setRatingVal(5); }}
+                            className="flex-1 py-2 px-3 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Star className="w-3.5 h-3.5" /> Baholash
+                          </button>
+                          <button
+                            onClick={() => setReportTarget({ id: ord.assigned_carrier_id, name: ord.assigned_carrier_name })}
+                            className="px-3 py-2 rounded-xl text-xs font-bold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 cursor-pointer"
+                            title="Shikoyat"
+                          >
+                            <Flag className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+
+                      {(ord.status === 'active' || ord.status === 'closed') && (
+                        <button
+                          onClick={() => handleToggleStatus(ord.id, ord.status)}
+                          className={`w-full py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                            isActive
+                              ? 'bg-slate-800 hover:bg-slate-900 text-white'
+                              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          }`}
+                        >
+                          {isActive ? (
+                            <>
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>Yopish</span>
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle className="w-3.5 h-3.5" />
+                              <span>Qaytadan faollashtirish</span>
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -583,6 +712,129 @@ export const BrokerCabinet = () => {
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* BIDS MODAL */}
+      {bidsModalOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl p-6 max-w-lg w-full max-h-[85vh] overflow-y-auto shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-black text-slate-900">Kelgan haydovchi takliflari</h3>
+                <p className="text-xs text-slate-500">{bidsModalOrder.from_region} → {bidsModalOrder.to_region}</p>
+              </div>
+              <button onClick={() => setBidsModalOrder(null)} className="p-1 text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+
+            {bidsLoading ? (
+              <p className="text-xs text-slate-500 text-center py-6">Yuklanmoqda...</p>
+            ) : orderBids.length === 0 ? (
+              <p className="text-xs text-slate-500 text-center py-6">Hozircha haydovchilardan taklif kelmagan.</p>
+            ) : (
+              <div className="space-y-3">
+                {orderBids.map((b) => (
+                  <div key={b.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-1.5 font-bold text-slate-900 text-sm">
+                          <span>{b.carrier_name}</span>
+                          {b.doc_status === 'verified' && (
+                            <ShieldCheck className="w-4 h-4 text-emerald-600" title="Tasdiqlangan haydovchi" />
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-500 font-mono">{b.carrier_phone}</div>
+                      </div>
+                      {b.rating_count > 0 && (
+                        <span className="flex items-center gap-1 text-xs font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-lg">
+                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                          {b.rating_avg} ({b.rating_count})
+                        </span>
+                      )}
+                    </div>
+
+                    {(b.truck_model || b.truck_plate || b.truck_capacity) && (
+                      <div className="text-[11px] bg-white px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700">
+                        🚛 {b.truck_model || 'Yuk mashinasi'} · <b>{b.truck_plate || 'Raqam yo‘q'}</b> · {b.truck_capacity || ''}
+                      </div>
+                    )}
+
+                    <div className="text-xs font-bold text-emerald-700">Taklif narxi: {b.proposed_price}</div>
+                    {b.note && <p className="text-xs text-slate-600 italic">"{b.note}"</p>}
+
+                    <div className="flex gap-2 pt-1">
+                      <a href={`tel:${b.carrier_phone}`}
+                        className="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center gap-1">
+                        <PhoneCall className="w-3.5 h-3.5" /> Qo‘ng‘iroq
+                      </a>
+                      {bidsModalOrder.status === 'active' && (
+                        <button
+                          onClick={() => handleAssignDriver(bidsModalOrder.id, b.carrier_id)}
+                          className="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          ✓ Haydovchini tanlash
+                        </button>
+                      )}
+                      {b.status === 'accepted' && (
+                        <span className="flex-1 py-2 text-center rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold">
+                          ✓ Tanlangan haydovchi
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* REVIEW MODAL */}
+      {reviewOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-slate-900">Haydovchini baholash</h3>
+              <button onClick={() => setReviewOrder(null)} className="p-1 text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+            <p className="text-xs text-slate-500">Haydovchi: <b>{reviewOrder.assigned_carrier_name}</b></p>
+            <form onSubmit={handleSubmitReview} className="space-y-3">
+              <div className="flex items-center justify-center gap-2 py-2">
+                {[1, 2, 3, 4, 5].map(n => (
+                  <button key={n} type="button" onClick={() => setRatingVal(n)} className="cursor-pointer">
+                    <Star className={`w-8 h-8 ${n <= ratingVal ? 'fill-amber-400 text-amber-400' : 'text-slate-300'}`} />
+                  </button>
+                ))}
+              </div>
+              <textarea rows={2} value={reviewComment} onChange={e => setReviewComment(e.target.value)}
+                placeholder="Sharh yozing (ixtiyoriy)..."
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" />
+              <button type="submit" className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm cursor-pointer">
+                Baho yuborish
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* REPORT MODAL */}
+      {reportTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-red-700">Shikoyat yuborish</h3>
+              <button onClick={() => setReportTarget(null)} className="p-1 text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+            <p className="text-xs text-slate-600">Haydovchi: <b>{reportTarget.name}</b></p>
+            <form onSubmit={handleSubmitReport} className="space-y-3">
+              <textarea required rows={3} value={reportReason} onChange={e => setReportReason(e.target.value)}
+                placeholder="Shikoyat sababini yozing..."
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" />
+              <button type="submit" className="w-full py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm cursor-pointer">
+                Yuborish
+              </button>
+            </form>
           </div>
         </div>
       )}

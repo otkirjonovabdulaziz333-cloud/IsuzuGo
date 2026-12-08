@@ -1,15 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useLang } from '../context/LanguageContext';
 import { REGIONS_DATA, BODY_TYPES_FILTER } from '../data/regions';
 import {
-  Truck, Phone, PhoneCall, Filter, RotateCcw,
-  Calendar, CheckCircle2, AlertTriangle, Search, Eye, EyeOff, Loader2
+  Truck, Phone, PhoneCall, Filter, RotateCcw, Calendar,
+  CheckCircle2, AlertTriangle, Search, Eye, Loader2, Send,
+  Star, ShieldCheck, Flag, X
 } from 'lucide-react';
 
 export const CarrierCabinet = ({ onOpenAuth }) => {
   const { user, token } = useAuth();
+  const { t } = useLang();
 
   const [orders, setOrders] = useState([]);
+  const [myBids, setMyBids] = useState([]);
+  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'my_bids'
   const [loading, setLoading] = useState(true);
 
   // Filters
@@ -18,9 +23,22 @@ export const CarrierCabinet = ({ onOpenAuth }) => {
   const [bodyType, setBodyType] = useState('Barchasi');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Revealed phones: { orderId: phone }
+  // Revealed phones
   const [revealedPhones, setRevealedPhones] = useState({});
-  const [revealing, setRevealing] = useState({}); // orderId: true/false (loading)
+  const [revealing, setRevealing] = useState({});
+
+  // Bid modal
+  const [bidOrder, setBidOrder] = useState(null);
+  const [proposedPrice, setProposedPrice] = useState('');
+  const [bidNote, setBidNote] = useState('');
+  const [submittingBid, setSubmittingBid] = useState(false);
+
+  // Review / Report modal
+  const [reviewOrder, setReviewOrder] = useState(null);
+  const [ratingVal, setRatingVal] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reportTarget, setReportTarget] = useState(null); // { id, name }
+  const [reportReason, setReportReason] = useState('');
 
   const [toastMsg, setToastMsg] = useState(null);
   const regionNames = Object.keys(REGIONS_DATA);
@@ -42,15 +60,24 @@ export const CarrierCabinet = ({ onOpenAuth }) => {
       const res = await fetch(url, { headers });
       const data = await res.json();
       setOrders(Array.isArray(data) ? data : []);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
+    } catch (e) { console.error(e); }
+    finally { setLoading(false); }
+  };
+
+  const loadMyBids = async () => {
+    if (!token || user?.role !== 'carrier') return;
+    try {
+      const res = await fetch('/api/carrier/my-bids', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (Array.isArray(data)) setMyBids(data);
+    } catch (e) { console.error(e); }
   };
 
   useEffect(() => {
     loadOrders();
+    if (token && user?.role === 'carrier') loadMyBids();
   }, [fromRegion, toRegion, bodyType, token]);
 
   const handleResetFilters = () => {
@@ -60,17 +87,9 @@ export const CarrierCabinet = ({ onOpenAuth }) => {
     setSearchQuery('');
   };
 
-  // Reveal phone on click
   const handleRevealPhone = async (order) => {
-    if (!user) {
-      onOpenAuth('login');
-      return;
-    }
-    if (user.role === 'broker') {
-      showToast('error', 'Faqat haydovchi hisoblari raqamni ko\'ra oladi');
-      return;
-    }
-    // Already revealed
+    if (!user) { onOpenAuth('login'); return; }
+    if (user.role === 'broker') { showToast('error', 'Faqat haydovchi hisoblari raqamni ko\'ra oladi'); return; }
     if (revealedPhones[order.id]) return;
 
     setRevealing(prev => ({ ...prev, [order.id]: true }));
@@ -81,14 +100,68 @@ export const CarrierCabinet = ({ onOpenAuth }) => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Xatolik');
       setRevealedPhones(prev => ({ ...prev, [order.id]: data.contact_phone }));
+    } catch (err) { showToast('error', err.message); }
+    finally { setRevealing(prev => ({ ...prev, [order.id]: false })); }
+  };
+
+  const handleSubmitBid = async (e) => {
+    e.preventDefault();
+    if (!bidOrder) return;
+    setSubmittingBid(true);
+    try {
+      const res = await fetch(`/api/orders/${bidOrder.id}/bid`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ proposed_price: proposedPrice, note: bidNote }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Xatolik');
+      showToast('success', data.message);
+      setBidOrder(null);
+      loadOrders();
+      loadMyBids();
     } catch (err) {
       showToast('error', err.message);
     } finally {
-      setRevealing(prev => ({ ...prev, [order.id]: false }));
+      setSubmittingBid(false);
     }
   };
 
-  const displayedOrders = orders.filter((ord) => {
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await fetch(`/api/orders/${reviewOrder.id}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ rating: ratingVal, comment: reviewComment }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      showToast('success', data.message);
+      setReviewOrder(null);
+      setReviewComment('');
+      loadMyBids();
+    } catch (err) { showToast('error', err.message); }
+  };
+
+  const handleSubmitReport = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ target_user_id: reportTarget.id, reason: reportReason }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      showToast('success', data.message);
+      setReportTarget(null);
+      setReportReason('');
+    } catch (err) { showToast('error', err.message); }
+  };
+
+  const sourceList = activeTab === 'all' ? orders : myBids;
+  const displayedOrders = sourceList.filter((ord) => {
     if (!searchQuery) return true;
     const q = searchQuery.toLowerCase();
     return (
@@ -101,30 +174,23 @@ export const CarrierCabinet = ({ onOpenAuth }) => {
 
   return (
     <div className="space-y-6">
-      {/* Toast */}
       {toastMsg && (
-        <div className={`fixed bottom-6 right-6 z-50 p-4 rounded-2xl shadow-xl flex items-center gap-3 text-sm text-white font-semibold animate-in slide-in-from-bottom duration-300 ${
+        <div className={`fixed bottom-6 right-6 z-50 p-4 rounded-2xl shadow-xl flex items-center gap-3 text-sm text-white font-semibold ${
           toastMsg.type === 'success' ? 'bg-emerald-600' : 'bg-red-600'
         }`}>
-          {toastMsg.type === 'success'
-            ? <CheckCircle2 className="w-5 h-5 shrink-0" />
-            : <AlertTriangle className="w-5 h-5 shrink-0" />}
+          {toastMsg.type === 'success' ? <CheckCircle2 className="w-5 h-5 shrink-0" /> : <AlertTriangle className="w-5 h-5 shrink-0" />}
           <span>{toastMsg.text}</span>
         </div>
       )}
 
-      {/* Header banner */}
+      {/* Banner */}
       <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 rounded-3xl p-5 sm:p-6 text-white shadow-xl">
         <div className="inline-flex items-center gap-1.5 bg-white/10 px-3 py-1 rounded-full text-xs font-semibold text-blue-200 mb-3">
           <Truck className="w-3.5 h-3.5" />
-          <span>Isuzu va Yengil tijorat haydovchilari uchun</span>
+          <span>{t('bannerTag')}</span>
         </div>
-        <h2 className="text-xl sm:text-2xl font-black tracking-tight">
-          O'zbekiston bo'ylab eng so'nggi yuklar
-        </h2>
-        <p className="text-xs sm:text-sm text-blue-200 mt-1">
-          Yuk toping, broker raqamiga bosing va darhol bog'laning — bepul!
-        </p>
+        <h2 className="text-xl sm:text-2xl font-black tracking-tight">{t('bannerTitle')}</h2>
+        <p className="text-xs sm:text-sm text-blue-200 mt-1">{t('bannerSub')}</p>
       </div>
 
       {/* Filters */}
@@ -132,87 +198,95 @@ export const CarrierCabinet = ({ onOpenAuth }) => {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-blue-600" />
-            <h3 className="text-sm font-bold text-slate-800">Qidiruv va Filtrlar</h3>
+            <h3 className="text-sm font-bold text-slate-800">{t('searchTitle')}</h3>
           </div>
           {(fromRegion || toRegion || bodyType !== 'Barchasi' || searchQuery) && (
-            <button
-              onClick={handleResetFilters}
-              className="flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Tozalash
+            <button onClick={handleResetFilters} className="flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700 cursor-pointer">
+              <RotateCcw className="w-3.5 h-3.5" /> {t('clear')}
             </button>
           )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Qayerdan:</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">{t('fromRegion')}</label>
             <select value={fromRegion} onChange={e => setFromRegion(e.target.value)}
-              className="w-full text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
-              <option value="">Barcha viloyatlar</option>
+              className="w-full text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 font-medium text-slate-800">
+              <option value="">{t('allRegions')}</option>
               {regionNames.map(r => <option key={r} value={r}>{r}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Qayerga:</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">{t('toRegion')}</label>
             <select value={toRegion} onChange={e => setToRegion(e.target.value)}
-              className="w-full text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
-              <option value="">Barcha viloyatlar</option>
+              className="w-full text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 font-medium text-slate-800">
+              <option value="">{t('allRegions')}</option>
               {regionNames.map(r => <option key={r} value={r}>{r}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Kuzov turi:</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">{t('bodyType')}</label>
             <select value={bodyType} onChange={e => setBodyType(e.target.value)}
-              className="w-full text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              className="w-full text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 font-medium text-slate-800">
               {BODY_TYPES_FILTER.map(b => <option key={b} value={b}>{b}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Qidirish:</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">{t('searchLabel')}</label>
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
               <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Yuk nomi..."
-                className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                placeholder={t('searchPlaceholder')}
+                className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm" />
             </div>
           </div>
         </div>
+
+        {user?.role === 'carrier' && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+            <button onClick={() => setActiveTab('all')}
+              className={`text-xs font-bold px-4 py-2 rounded-xl cursor-pointer ${
+                activeTab === 'all' ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-100 text-slate-600'
+              }`}>
+              {t('allActiveTab')} ({orders.length})
+            </button>
+            <button onClick={() => setActiveTab('my_bids')}
+              className={`text-xs font-bold px-4 py-2 rounded-xl cursor-pointer flex items-center gap-1.5 ${
+                activeTab === 'my_bids' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-slate-100 text-slate-600'
+              }`}>
+              <Send className="w-3.5 h-3.5" />
+              {t('myBidsTab')} ({myBids.length})
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Orders */}
+      {/* Orders Grid */}
       {loading ? (
         <div className="text-center py-12">
           <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-          <p className="text-xs font-semibold text-slate-500">Yuklar yuklanmoqda...</p>
+          <p className="text-xs font-semibold text-slate-500">{t('loadingCargo')}</p>
         </div>
       ) : displayedOrders.length === 0 ? (
         <div className="bg-white rounded-2xl p-10 text-center border border-slate-200">
-          <div className="w-14 h-14 bg-slate-100 text-slate-400 rounded-2xl flex items-center justify-center mx-auto mb-3">
-            <Truck className="w-7 h-7" />
-          </div>
-          <h4 className="text-base font-bold text-slate-700">Yuklar topilmadi</h4>
-          <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
-            Tanlangan parametrlar bo'yicha hozircha e'lon mavjud emas.
-          </p>
-          <button onClick={handleResetFilters}
-            className="mt-4 text-xs font-bold text-blue-600 hover:underline cursor-pointer">
-            Barcha yuklarni ko'rsatish
+          <Truck className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+          <h4 className="text-base font-bold text-slate-700">{t('noCargo')}</h4>
+          <p className="text-xs text-slate-400 mt-1">{t('noCargoSub')}</p>
+          <button onClick={handleResetFilters} className="mt-4 text-xs font-bold text-blue-600 hover:underline cursor-pointer">
+            {t('showAllCargo')}
           </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {displayedOrders.map((ord) => {
-            const phone = revealedPhones[ord.id];
+            const phone = revealedPhones[ord.id] || (activeTab === 'my_bids' && ord.bid_status === 'accepted' ? ord.contact_phone : null);
             const isLoading = revealing[ord.id];
             const isOwner = user && user.id === ord.broker_id;
+            const myBid = ord.my_bid || (activeTab === 'my_bids' ? { status: ord.bid_status, proposed_price: ord.proposed_price } : null);
 
             return (
-              <div key={ord.id}
+              <div key={`${activeTab}-${ord.id}`}
                 className="bg-white rounded-2xl border border-slate-200 hover:border-blue-400 transition-all hover:shadow-lg flex flex-col justify-between overflow-hidden">
-
-                {/* Route */}
                 <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/50">
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <span className="inline-block bg-blue-100 text-blue-800 font-bold text-[11px] px-2.5 py-0.5 rounded-md">
@@ -223,11 +297,12 @@ export const CarrierCabinet = ({ onOpenAuth }) => {
                       {ord.created_at ? new Date(ord.created_at).toLocaleDateString('uz-UZ') : 'Bugun'}
                     </span>
                   </div>
+
                   <div className="space-y-2 mt-3">
                     <div className="flex items-center gap-2">
                       <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
                       <div className="truncate">
-                        <span className="text-xs text-slate-400 block font-medium">Qayerdan:</span>
+                        <span className="text-xs text-slate-400 block font-medium">{t('fromRegion')}</span>
                         <span className="text-sm font-bold text-slate-900">
                           {ord.from_region}{ord.from_district && ` (${ord.from_district})`}
                         </span>
@@ -237,7 +312,7 @@ export const CarrierCabinet = ({ onOpenAuth }) => {
                     <div className="flex items-center gap-2">
                       <div className="w-2.5 h-2.5 rounded-full bg-blue-600 shrink-0" />
                       <div className="truncate">
-                        <span className="text-xs text-slate-400 block font-medium">Qayerga:</span>
+                        <span className="text-xs text-slate-400 block font-medium">{t('toRegion')}</span>
                         <span className="text-sm font-bold text-slate-900">
                           {ord.to_region}{ord.to_district && ` (${ord.to_district})`}
                         </span>
@@ -246,92 +321,208 @@ export const CarrierCabinet = ({ onOpenAuth }) => {
                   </div>
                 </div>
 
-                {/* Details */}
                 <div className="p-4 sm:p-5 space-y-3 grow">
-                  <div>
-                    <h4 className="font-extrabold text-sm sm:text-base text-slate-800 line-clamp-2">
-                      {ord.cargo_title}
-                    </h4>
-                    {ord.notes && (
-                      <p className="text-xs text-slate-500 mt-1 line-clamp-2 bg-slate-50 p-2 rounded-lg border border-slate-100">
-                        "{ord.notes}"
-                      </p>
-                    )}
-                  </div>
+                  <h4 className="font-extrabold text-sm sm:text-base text-slate-800 line-clamp-2">{ord.cargo_title}</h4>
+                  {ord.notes && (
+                    <p className="text-xs text-slate-500 line-clamp-2 bg-slate-50 p-2 rounded-lg border border-slate-100">
+                      "{ord.notes}"
+                    </p>
+                  )}
                   <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-xs">
                     <div>
-                      <span className="text-slate-400 block font-medium">Vazni:</span>
+                      <span className="text-slate-400 block font-medium">{t('weight')}</span>
                       <span className="font-bold text-slate-700">{ord.cargo_weight}</span>
                     </div>
                     <div>
-                      <span className="text-slate-400 block font-medium">Narxi:</span>
+                      <span className="text-slate-400 block font-medium">{t('price')}</span>
                       <span className="font-extrabold text-emerald-600 text-sm">{ord.price}</span>
                     </div>
                   </div>
-                  <div className="text-[11px] text-slate-500 font-medium">
-                    Broker: <span className="font-bold text-slate-700">{ord.broker_name || 'Dispetcher'}</span>
+
+                  {/* Broker info + Trust badge + Rating */}
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 pt-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="truncate">{t('broker')} <b className="text-slate-700">{ord.broker_name}</b></span>
+                      {ord.broker_doc_status === 'verified' && (
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" title={t('verifiedBadge')} />
+                      )}
+                    </div>
+                    {ord.broker_rating_count > 0 && (
+                      <span className="flex items-center gap-0.5 font-bold text-amber-600 shrink-0">
+                        <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                        {ord.broker_rating_avg} ({ord.broker_rating_count})
+                      </span>
+                    )}
                   </div>
                 </div>
 
-                {/* Phone section */}
-                <div className="p-4 bg-slate-50/80 border-t border-slate-100">
-                  {/* Owner sees full phone always */}
+                {/* Actions */}
+                <div className="p-4 bg-slate-50/80 border-t border-slate-100 space-y-2">
+                  {/* Bid status badge */}
+                  {myBid && (
+                    <div className={`text-[11px] font-bold px-3 py-1.5 rounded-xl text-center ${
+                      myBid.status === 'accepted'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : myBid.status === 'rejected'
+                        ? 'bg-red-50 text-red-600'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}>
+                      {myBid.status === 'accepted' ? `✓ ${t('bidAccepted')}`
+                        : myBid.status === 'rejected' ? t('bidRejected')
+                        : `⏳ ${t('bidSent')} (${myBid.proposed_price})`}
+                    </div>
+                  )}
+
+                  {/* Phone reveal / call */}
                   {isOwner || phone ? (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
                         <span className="text-xs text-emerald-800 font-medium flex items-center gap-1">
-                          <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                          Telefon:
+                          <Phone className="w-3.5 h-3.5 text-emerald-600" /> {t('phone')}
                         </span>
-                        <span className="font-mono text-sm font-extrabold text-emerald-900">
-                          {phone || ord.contact_phone}
-                        </span>
+                        <span className="font-mono text-sm font-extrabold text-emerald-900">{phone || ord.contact_phone}</span>
                       </div>
                       <a href={`tel:${phone || ord.contact_phone}`}
-                        className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-bold py-2.5 rounded-xl text-xs sm:text-sm shadow-md transition-all cursor-pointer">
+                        className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs sm:text-sm shadow-md">
                         <PhoneCall className="w-4 h-4" />
-                        <span>Qo'ng'iroq qilish</span>
+                        <span>{t('call')}</span>
                       </a>
                     </div>
                   ) : (
-                    <div className="space-y-2">
-                      {/* Blurred phone */}
+                    <>
                       <div className="relative overflow-hidden bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between select-none">
                         <span className="text-xs text-slate-500 font-medium flex items-center gap-1">
-                          <Phone className="w-3.5 h-3.5" /> Telefon:
+                          <Phone className="w-3.5 h-3.5" /> {t('phone')}
                         </span>
                         <span className="font-mono text-sm font-black tracking-widest text-slate-500 blur-[5px]">
                           {ord.contact_phone}
                         </span>
                       </div>
 
-                      {/* Reveal button */}
-                      {user && user.role === 'carrier' ? (
-                        <button
-                          onClick={() => handleRevealPhone(ord)}
-                          disabled={isLoading}
-                          className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-98 text-white font-bold py-2.5 rounded-xl text-xs sm:text-sm shadow-md shadow-blue-500/20 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
-                        >
-                          {isLoading
-                            ? <Loader2 className="w-4 h-4 animate-spin" />
-                            : <Eye className="w-4 h-4" />}
-                          <span>{isLoading ? 'Yuklanmoqda...' : 'Raqamni ko\'rish (bepul)'}</span>
+                      {user?.role === 'carrier' ? (
+                        <button onClick={() => handleRevealPhone(ord)} disabled={isLoading}
+                          className="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-2.5 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
+                          {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />}
+                          <span>{t('revealPhone')}</span>
                         </button>
                       ) : (
-                        <button
-                          onClick={() => onOpenAuth('login')}
-                          className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
-                        >
+                        <button onClick={() => onOpenAuth('login')}
+                          className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer">
                           <Eye className="w-4 h-4" />
-                          <span>Raqamni ko'rish uchun kiring</span>
+                          <span>{t('loginToSeePhone')}</span>
                         </button>
                       )}
+                    </>
+                  )}
+
+                  {/* Bid button for carriers on active orders */}
+                  {user?.role === 'carrier' && ord.status === 'active' && !myBid && (
+                    <button
+                      onClick={() => { setBidOrder(ord); setProposedPrice(ord.price); setBidNote(''); }}
+                      className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold py-2.5 rounded-xl text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Send className="w-4 h-4" />
+                      <span>{t('sendBid')}</span>
+                    </button>
+                  )}
+
+                  {/* Rate & Report for assigned/completed orders */}
+                  {activeTab === 'my_bids' && ord.bid_status === 'accepted' && (
+                    <div className="flex gap-2 pt-1">
+                      {!ord.my_review_count && (
+                        <button onClick={() => { setReviewOrder(ord); setRatingVal(5); }}
+                          className="flex-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1 cursor-pointer">
+                          <Star className="w-3.5 h-3.5" /> {t('rateOrder')}
+                        </button>
+                      )}
+                      <button onClick={() => setReportTarget({ id: ord.broker_id, name: ord.broker_name })}
+                        className="px-3 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1 cursor-pointer">
+                        <Flag className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   )}
                 </div>
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Bid Modal */}
+      {bidOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-slate-900">{t('sendBid')}</h3>
+              <button onClick={() => setBidOrder(null)} className="p-1 text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+            <p className="text-xs text-slate-500">{bidOrder.from_region} → {bidOrder.to_region} · {bidOrder.cargo_title}</p>
+            <form onSubmit={handleSubmitBid} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Taklif narxingiz:</label>
+                <input type="text" required value={proposedPrice} onChange={e => setProposedPrice(e.target.value)}
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Izoh (ixtiyoriy):</label>
+                <textarea rows={2} value={bidNote} onChange={e => setBidNote(e.target.value)}
+                  placeholder="Masalan: Hozir yo'ldaman, 1 soatda yetib boraman..."
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" />
+              </div>
+              <button type="submit" disabled={submittingBid}
+                className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm cursor-pointer">
+                {submittingBid ? 'Yuborilmoqda...' : 'Taklif yuborish'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Review Modal */}
+      {reviewOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-slate-900">Brokerni baholash</h3>
+              <button onClick={() => setReviewOrder(null)} className="p-1 text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+            <form onSubmit={handleSubmitReview} className="space-y-3">
+              <div className="flex items-center justify-center gap-2 py-2">
+                {[1, 2, 3, 4, 5].map(n => (
+                  <button key={n} type="button" onClick={() => setRatingVal(n)} className="cursor-pointer">
+                    <Star className={`w-8 h-8 ${n <= ratingVal ? 'fill-amber-400 text-amber-400' : 'text-slate-300'}`} />
+                  </button>
+                ))}
+              </div>
+              <textarea rows={2} value={reviewComment} onChange={e => setReviewComment(e.target.value)}
+                placeholder="Sharh yozing (ixtiyoriy)..."
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" />
+              <button type="submit" className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm cursor-pointer">
+                Baho yuborish
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Report Modal */}
+      {reportTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-red-700">Shikoyat yuborish</h3>
+              <button onClick={() => setReportTarget(null)} className="p-1 text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+            <p className="text-xs text-slate-600">Foydalanuvchi: <b>{reportTarget.name}</b></p>
+            <form onSubmit={handleSubmitReport} className="space-y-3">
+              <textarea required rows={3} value={reportReason} onChange={e => setReportReason(e.target.value)}
+                placeholder="Muammo yoki firibgarlik sababini yozing..."
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" />
+              <button type="submit" className="w-full py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm cursor-pointer">
+                Shikoyat yuborish
+              </button>
+            </form>
+          </div>
         </div>
       )}
     </div>

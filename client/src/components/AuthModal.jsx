@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { 
-  X, Mail, Phone, User, Key, CheckCircle2, ShieldAlert, ArrowRight, 
-  RotateCw, Truck, Briefcase, Lock, Sparkles, Eye, EyeOff 
+import {
+  X, Mail, Phone, User, Key, CheckCircle2, ShieldAlert, ArrowRight,
+  RotateCw, Truck, Briefcase, Lock, Eye, EyeOff, Send
 } from 'lucide-react';
 
 export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
   const { login } = useAuth();
   const [mode, setMode] = useState(initialMode);
   const [step, setStep] = useState(1);
+  const [channel, setChannel] = useState('gmail'); // 'gmail' | 'telegram'
+  const [channelsInfo, setChannelsInfo] = useState({ gmail: true, telegram: false, telegram_bot: null });
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('+998 ');
@@ -21,7 +23,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
 
   // OTP
   const [otpCode, setOtpCode] = useState('');
-  const [emailConfigured, setEmailConfigured] = useState(null);
+  const [telegramBotUrl, setTelegramBotUrl] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -38,8 +40,16 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
       setAdminPassword('');
       setShowAdminPass(false);
       setOtpCode('');
+      setTelegramBotUrl('');
       setError('');
       setSuccessMsg('');
+      fetch('/api/auth/channels')
+        .then(r => r.json())
+        .then(d => {
+          setChannelsInfo(d);
+          if (d.telegram) setChannel('telegram');
+        })
+        .catch(() => {});
     }
   }, [isOpen, initialMode]);
 
@@ -52,6 +62,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
     setEmail('');
     setRole('carrier');
     setOtpCode('');
+    setTelegramBotUrl('');
     setAdminPassword('');
     setError('');
     setSuccessMsg('');
@@ -63,7 +74,6 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
     setPhone(val);
   };
 
-  // Step 1: OTP yuborish
   const handleSendOtp = async (e) => {
     e.preventDefault();
     setError('');
@@ -77,8 +87,9 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
         body: JSON.stringify({
           full_name: fullName,
           phone,
-          email,
+          email: channel === 'gmail' ? email : '',
           role,
+          channel,
           is_login: mode === 'login',
         }),
       });
@@ -86,7 +97,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Xatolik yuz berdi');
 
-      setEmailConfigured(data.email_configured);
+      setTelegramBotUrl(data.telegram_bot_url || '');
       setSuccessMsg(data.message);
       setStep(2);
     } catch (err) {
@@ -96,7 +107,6 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
     }
   };
 
-  // Step 2: OTP tasdiqlash
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
     setError('');
@@ -110,20 +120,17 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Kod noto\'g\'ri');
+      if (!res.ok) throw new Error(data.error || 'Kod noto‘g‘ri');
 
       login(data.token, data.user);
       onClose();
-      resetAll();
     } catch (err) {
       setError(err.message);
-      setOtpCode('');
     } finally {
       setLoading(false);
     }
   };
 
-  // Admin kirish
   const handleAdminLogin = async (e) => {
     e.preventDefault();
     setError('');
@@ -135,77 +142,86 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: adminPassword }),
       });
-
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Parol noto\'g\'ri');
+      if (!res.ok) throw new Error(data.error || 'Parol noto‘g‘ri');
 
       login(data.token, data.user);
-      setAdminPassword('');
       onClose();
     } catch (err) {
       setError(err.message);
-      setAdminPassword('');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-      <div className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+      <div className="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl border border-slate-100 animate-in zoom-in-95 duration-200 max-h-[92vh] overflow-y-auto">
         {/* Header */}
-        <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 p-6 text-white text-center relative">
+        <div className="relative bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-800 p-6 text-white text-center">
           <button
-            onClick={() => { onClose(); resetAll(); }}
-            className="absolute top-4 right-4 text-white/80 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition-colors cursor-pointer"
+            onClick={onClose}
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
 
-          <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center mx-auto mb-3">
-            <Truck className="w-6 h-6 text-white" />
+          <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center mx-auto mb-3 shadow-inner">
+            <Truck className="w-7 h-7 text-white" />
           </div>
+
           <h2 className="text-xl font-black tracking-tight">
-            {mode === 'register' && 'IsuzuGo hisobini yaratish'}
-            {mode === 'login' && 'Platformaga kirish'}
-            {mode === 'admin' && 'Administrator kirish'}
+            {mode === 'admin'
+              ? 'Administrator Kirishi'
+              : mode === 'login'
+              ? 'Tizimga kirish'
+              : 'IsuzuGo hisobini yaratish'}
           </h2>
+          <p className="text-xs text-blue-100 mt-1">
+            {mode === 'admin'
+              ? 'Boshqaruv paneliga kirish'
+              : 'Telegram yoki Gmail orqali xavfsiz tasdiqlash'}
+          </p>
         </div>
 
         <div className="p-6">
-          {/* Xato / Muvaffaqiyat */}
-          {error && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-xs text-red-700">
-              <ShieldAlert className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
-          {successMsg && step === 2 && (
-            <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-xl flex items-start gap-2 text-xs text-blue-800">
-              <Mail className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-              <span>{successMsg}</span>
-            </div>
-          )}
-
-          {/* Rejim almashtirish */}
-          {step === 1 && mode !== 'admin' && (
-            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl mb-5 text-xs font-semibold">
+          {/* Mode Tabs */}
+          {mode !== 'admin' && step === 1 && (
+            <div className="flex bg-slate-100 p-1 rounded-xl mb-4">
               {['register', 'login'].map((m) => (
                 <button
                   key={m}
                   type="button"
-                  onClick={() => { setMode(m); setError(''); }}
-                  className={`py-2 rounded-lg transition-all cursor-pointer ${
-                    mode === m ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  onClick={() => { setMode(m); resetAll(); }}
+                  className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                    mode === m
+                      ? 'bg-white text-blue-600 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-700'
                   }`}
                 >
-                  {m === 'register' ? 'Ro\'yxatdan o\'tish' : 'Kirish'}
+                  {m === 'register' ? 'Ro‘yxatdan o‘tish' : 'Kirish'}
                 </button>
               ))}
             </div>
           )}
 
-          {/* ADMIN FORM */}
+          {/* Error */}
+          {error && (
+            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs text-red-700">
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-red-500" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* Success */}
+          {successMsg && (
+            <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-2.5 text-xs text-emerald-800">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+              <span>{successMsg}</span>
+            </div>
+          )}
+
+          {/* ADMIN LOGIN */}
           {mode === 'admin' ? (
             <form onSubmit={handleAdminLogin} className="space-y-4">
               <div>
@@ -219,9 +235,9 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                     required
                     value={adminPassword}
                     onChange={(e) => setAdminPassword(e.target.value)}
-                    autoComplete="off"
-                    placeholder="Maxfiy parolni kiriting"
+                    placeholder="Admin parolini kiriting"
                     className="w-full pl-10 pr-10 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    autoFocus
                   />
                   <button
                     type="button"
@@ -251,14 +267,47 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
             </form>
 
           ) : step === 1 ? (
-            /* STEP 1: Ma'lumotlarni kiritish */
             <form onSubmit={handleSendOtp} autoComplete="off" className="space-y-4">
+              {/* Channel selector: Telegram vs Gmail */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Kod olish usuli:</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setChannel('telegram')}
+                    className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                      channel === 'telegram'
+                        ? 'border-sky-500 bg-sky-50 text-sky-800 ring-2 ring-sky-500/20'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Send className="w-3.5 h-3.5 text-sky-600" />
+                    <span>Telegram {channelsInfo.telegram ? '(Tez)' : ''}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChannel('gmail')}
+                    className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                      channel === 'gmail'
+                        ? 'border-blue-600 bg-blue-50 text-blue-800 ring-2 ring-blue-500/20'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Mail className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Gmail</span>
+                  </button>
+                </div>
+                {channel === 'telegram' && !channelsInfo.telegram && (
+                  <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2 mt-2">
+                    Telegram bot hali ulanmagan (admin tomonidan `TELEGRAM_BOT_TOKEN` qo‘shilishi kerak). Hozircha <b>Gmail</b> orqali kiring.
+                  </p>
+                )}
+              </div>
+
               {mode === 'register' && (
                 <>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      Ism va Familiya:
-                    </label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">Ism va Familiya:</label>
                     <div className="relative">
                       <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                       <input
@@ -273,7 +322,6 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                     </div>
                   </div>
 
-                  {/* Rol tanlash */}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">Rol:</label>
                     <div className="grid grid-cols-2 gap-3">
@@ -305,9 +353,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                           }`}
                         >
                           <div className="flex items-center gap-1.5 mb-1">
-                            <span className={role === r.value ? 'text-blue-600' : 'text-slate-500'}>
-                              {r.icon}
-                            </span>
+                            <span className={role === r.value ? 'text-blue-600' : 'text-slate-500'}>{r.icon}</span>
                             <span className="text-xs font-black text-slate-900">{r.title}</span>
                           </div>
                           <p className="text-[11px] text-slate-500 leading-tight">{r.sub}</p>
@@ -336,33 +382,35 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Gmail manzil (OTP kod shu yerga keladi):
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="misol@gmail.com"
-                    className="w-full pl-10 pr-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
+              {channel === 'gmail' && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    Gmail manzil (OTP kod shu yerga keladi):
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="misol@gmail.com"
+                      className="w-full pl-10 pr-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               <button
                 type="submit"
-                disabled={loading}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl text-sm shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer"
+                disabled={loading || (channel === 'telegram' && !channelsInfo.telegram)}
+                className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 text-white font-bold py-3 rounded-xl text-sm shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 {loading ? (
-                  <RotateCw className="w-4 h-4 animate-spin" />
+                  <RotateCw className="w-5 h-5 animate-spin" />
                 ) : (
                   <>
-                    <span>Tasdiqlash kodini yuborish</span>
+                    <span>Tasdiqlash kodini olish</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
@@ -371,10 +419,10 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
               <div className="text-center pt-1">
                 <button
                   type="button"
-                  onClick={() => { setMode('admin'); setError(''); }}
-                  className="text-[11px] text-slate-400 hover:text-slate-600 cursor-pointer"
+                  onClick={() => { setMode('admin'); resetAll(); }}
+                  className="text-[11px] text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
                 >
-                  Administrator kirish
+                  Administrator kirishi
                 </button>
               </div>
             </form>
@@ -382,50 +430,55 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
           ) : (
             /* STEP 2: OTP kiritish */
             <form onSubmit={handleVerifyOtp} className="space-y-4">
-              <div className="text-center">
-                <div className="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center mx-auto mb-2">
-                  <Mail className="w-6 h-6 text-blue-600" />
-                </div>
-                <h3 className="text-base font-bold text-slate-800">Gmail manzilingizni tekshiring</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  <span className="font-semibold text-slate-700">{email}</span> ga 6 xonali kod yuborildi
-                </p>
-              </div>
+              {telegramBotUrl && (
+                <a
+                  href={telegramBotUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full flex items-center justify-center gap-2 bg-sky-500 hover:bg-sky-600 text-white font-bold py-3 rounded-xl text-sm shadow-md transition-all"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>Telegram botdan kodni olish (START)</span>
+                </a>
+              )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1 text-center">
-                  6 xonali kod:
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  6 xonali tasdiqlash kodini kiriting:
                 </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  required
-                  autoFocus
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                  placeholder="• • • • • •"
-                  className="w-full tracking-[0.6em] text-center font-mono text-2xl font-bold py-3 border-2 border-blue-500 rounded-xl focus:outline-none focus:ring-4 focus:ring-blue-100 bg-blue-50/20"
-                />
+                <div className="relative">
+                  <Key className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                    placeholder="______"
+                    className="w-full pl-10 pr-4 py-3 border border-slate-200 rounded-xl text-center text-2xl font-black tracking-[0.5em] text-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    autoFocus
+                  />
+                </div>
+                <p className="text-[11px] text-slate-400 text-center mt-2">
+                  {channel === 'telegram'
+                    ? 'Telegram botga kirib START bosing va kelgan kodni yozing'
+                    : `${email} pochtaga yuborildi (Spam papkasini ham tekshiring)`}
+                </p>
               </div>
 
               <button
                 type="submit"
                 disabled={loading || otpCode.length < 6}
-                className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold py-3 rounded-xl text-sm shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
+                className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold py-3 rounded-xl text-sm shadow-md transition-all cursor-pointer"
               >
-                {loading ? <RotateCw className="w-4 h-4 animate-spin" /> : (
-                  <>
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Tasdiqlash va kirish</span>
-                  </>
-                )}
+                {loading ? <RotateCw className="w-5 h-5 animate-spin mx-auto" /> : 'Tasdiqlash va Kirish'}
               </button>
 
               <button
                 type="button"
-                onClick={() => { setStep(1); setOtpCode(''); setError(''); }}
-                className="w-full text-center text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+                onClick={() => { setStep(1); setOtpCode(''); setError(''); setSuccessMsg(''); }}
+                className="w-full text-center text-xs text-slate-500 hover:text-slate-700 font-medium cursor-pointer"
               >
                 ← Orqaga qaytish
               </button>
