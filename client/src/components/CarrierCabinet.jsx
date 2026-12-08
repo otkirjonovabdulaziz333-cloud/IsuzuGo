@@ -175,7 +175,7 @@ export const CarrierCabinet = ({ onOpenAuth }) => {
   return (
     <div className="space-y-6">
       {toastMsg && (
-        <div className={`fixed bottom-6 right-6 z-50 p-4 rounded-2xl shadow-xl flex items-center gap-3 text-sm text-white font-semibold ${
+        <div className={`fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 z-50 p-4 rounded-2xl shadow-xl flex items-center gap-3 text-sm text-white font-semibold ${
           toastMsg.type === 'success' ? 'bg-emerald-600' : 'bg-red-600'
         }`}>
           {toastMsg.type === 'success' ? <CheckCircle2 className="w-5 h-5 shrink-0" /> : <AlertTriangle className="w-5 h-5 shrink-0" />}

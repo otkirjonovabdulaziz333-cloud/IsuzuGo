@@ -203,13 +203,13 @@ export const AdminPanel = () => {
   };
 
   const StatCard = ({ icon: Icon, label, value, color }) => (
-    <div className={`bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex items-center gap-4`}>
-      <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${color}`}>
-        <Icon className="w-6 h-6" />
+    <div className="bg-white rounded-2xl p-3.5 sm:p-5 border border-slate-200 shadow-xs flex items-center gap-3 sm:gap-4">
+      <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center shrink-0 ${color}`}>
+        <Icon className="w-5 h-5 sm:w-6 sm:h-6" />
       </div>
-      <div>
-        <p className="text-xs text-slate-500 font-medium">{label}</p>
-        <p className="text-2xl font-black text-slate-900">{value ?? '—'}</p>
+      <div className="min-w-0">
+        <p className="text-[11px] sm:text-xs text-slate-500 font-medium truncate">{label}</p>
+        <p className="text-xl sm:text-2xl font-black text-slate-900">{value ?? '—'}</p>
       </div>
     </div>
   );
@@ -245,7 +245,7 @@ export const AdminPanel = () => {
       )}
 
       {/* Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+      <div className="flex overflow-x-auto no-scrollbar items-center gap-2 border-b border-slate-200 pb-3">
         {[
           { key: 'stats', label: 'Statistika', icon: TrendingUp },
           { key: 'users', label: 'Foydalanuvchilar', icon: Users },
@@ -256,7 +256,7 @@ export const AdminPanel = () => {
         ].map(tab => (
           <button key={tab.key}
             onClick={() => setActiveTab(tab.key)}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+            className={`shrink-0 flex items-center gap-2 px-3.5 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
               activeTab === tab.key
                 ? 'bg-purple-700 text-white shadow-md'
                 : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'

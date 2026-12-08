@@ -123,7 +123,7 @@ export const BrokerCabinet = () => {
     if (!token) return;
     setLoading(true);
     try {
-      const res = await fetch('/api/orders?my_only=true', {
+      const res = await fetch('/api/orders?my_only=true&status=all', {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
@@ -257,10 +257,10 @@ export const BrokerCabinet = () => {
   return (
     <div className="space-y-6">
       {/* Broker Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+      <div className="flex overflow-x-auto no-scrollbar items-center gap-2 border-b border-slate-200 pb-3">
         <button
           onClick={() => setActiveTab('my_orders')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer ${
+          className={`shrink-0 flex items-center gap-2 px-3.5 sm:px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer ${
             activeTab === 'my_orders'
               ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
               : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
@@ -272,7 +272,7 @@ export const BrokerCabinet = () => {
 
         <button
           onClick={() => setActiveTab('add_order')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer ${
+          className={`shrink-0 flex items-center gap-2 px-3.5 sm:px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer ${
             activeTab === 'add_order'
               ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
               : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
@@ -284,7 +284,7 @@ export const BrokerCabinet = () => {
 
         <button
           onClick={() => setActiveTab('other_brokers')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer ${
+          className={`shrink-0 flex items-center gap-2 px-3.5 sm:px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer ${
             activeTab === 'other_brokers'
               ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
               : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'

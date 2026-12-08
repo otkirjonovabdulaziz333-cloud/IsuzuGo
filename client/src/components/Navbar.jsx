@@ -34,16 +34,16 @@ export const Navbar = ({ onOpenAuth, onOpenGuide, onOpenProfile, currentView, se
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
-          <div onClick={() => setView('home')} className="flex items-center gap-2.5 cursor-pointer group">
-            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform">
-              <Truck className="w-6 h-6" />
+          <div onClick={() => setView('home')} className="flex items-center gap-2 cursor-pointer group min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform shrink-0">
+              <Truck className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center">
-                <span className="text-2xl font-black tracking-tight text-slate-900">Isuzu</span>
-                <span className="text-2xl font-black tracking-tight text-blue-600">Go</span>
+                <span className="text-xl sm:text-2xl font-black tracking-tight text-slate-900">Isuzu</span>
+                <span className="text-xl sm:text-2xl font-black tracking-tight text-blue-600">Go</span>
               </div>
-              <p className="text-[10px] font-medium text-slate-500 -mt-1 tracking-wider uppercase">
+              <p className="hidden sm:block text-[10px] font-medium text-slate-500 -mt-1 tracking-wider uppercase truncate">
                 {t('brandSub')}
               </p>
             </div>
