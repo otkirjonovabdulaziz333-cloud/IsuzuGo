@@ -5,10 +5,10 @@ import { REGIONS_DATA, BODY_TYPES_FILTER } from '../data/regions';
 import {
   Truck, Phone, PhoneCall, Filter, RotateCcw, Calendar,
   CheckCircle2, AlertTriangle, Search, Eye, Loader2, Send,
-  Star, ShieldCheck, Flag, X
+  Star, ShieldCheck, Flag, X, MessageCircle
 } from 'lucide-react';
 
-export const CarrierCabinet = ({ onOpenAuth }) => {
+export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
   const { user, token } = useAuth();
   const { t } = useLang();
 
@@ -415,16 +415,35 @@ export const CarrierCabinet = ({ onOpenAuth }) => {
                     </>
                   )}
 
-                  {/* Bid button for carriers on active orders */}
-                  {user?.role === 'carrier' && ord.status === 'active' && !myBid && (
+                  {/* Bid & Chat buttons for carriers */}
+                  <div className="flex gap-2">
+                    {user?.role === 'carrier' && ord.status === 'active' && !myBid && (
+                      <button
+                        onClick={() => { setBidOrder(ord); setProposedPrice(ord.price); setBidNote(''); }}
+                        className="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold py-2.5 rounded-xl text-xs shadow-md flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{t('sendBid')}</span>
+                      </button>
+                    )}
+
                     <button
-                      onClick={() => { setBidOrder(ord); setProposedPrice(ord.price); setBidNote(''); }}
-                      className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold py-2.5 rounded-xl text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                      onClick={() =>
+                        onOpenChat({
+                          order_id: ord.id,
+                          peer_id: ord.broker_id,
+                          peer_name: ord.broker_name,
+                          cargo_title: ord.cargo_title,
+                          from_region: ord.from_region,
+                          to_region: ord.to_region,
+                        })
+                      }
+                      className="flex-1 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Send className="w-4 h-4" />
-                      <span>{t('sendBid')}</span>
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>Yozishish (Chat)</span>
                     </button>
-                  )}
+                  </div>
 
                   {/* Rate & Report for assigned/completed orders */}
                   {activeTab === 'my_bids' && ord.bid_status === 'accepted' && (

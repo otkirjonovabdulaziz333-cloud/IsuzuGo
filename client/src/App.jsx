@@ -8,6 +8,7 @@ import { BrokerCabinet } from './components/BrokerCabinet';
 import { AdminPanel } from './components/AdminPanel';
 import { GuideModal } from './components/GuideModal';
 import { ProfileModal } from './components/ProfileModal';
+import { ChatModal } from './components/ChatModal';
 import { Truck, BookOpen } from 'lucide-react';
 
 const MainContent = () => {
@@ -18,7 +19,18 @@ const MainContent = () => {
   const [authMode, setAuthMode] = useState('register');
   const [guideOpen, setGuideOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatTarget, setChatTarget] = useState(null);
   const [view, setView] = useState('home');
+
+  const openChat = (target = null) => {
+    if (!user) {
+      openAuth('login');
+      return;
+    }
+    setChatTarget(target);
+    setChatOpen(true);
+  };
 
   const openAuth = (mode = 'register') => {
     setAuthMode(mode);
@@ -43,6 +55,7 @@ const MainContent = () => {
           onOpenAuth={openAuth}
           onOpenGuide={() => setGuideOpen(true)}
           onOpenProfile={() => setProfileOpen(true)}
+          onOpenChat={() => openChat(null)}
           currentView={view}
           setView={setView}
         />
@@ -51,9 +64,9 @@ const MainContent = () => {
           {view === 'admin' && user?.role === 'admin' ? (
             <AdminPanel />
           ) : user?.role === 'broker' ? (
-            <BrokerCabinet />
+            <BrokerCabinet onOpenChat={openChat} />
           ) : (
-            <CarrierCabinet onOpenAuth={openAuth} />
+            <CarrierCabinet onOpenAuth={openAuth} onOpenChat={openChat} />
           )}
         </main>
       </div>
@@ -120,6 +133,7 @@ const MainContent = () => {
 
       <GuideModal isOpen={guideOpen} onClose={() => setGuideOpen(false)} />
       <ProfileModal isOpen={profileOpen} onClose={() => setProfileOpen(false)} />
+      <ChatModal isOpen={chatOpen} onClose={() => setChatOpen(false)} initialChat={chatTarget} />
     </div>
   );
 };

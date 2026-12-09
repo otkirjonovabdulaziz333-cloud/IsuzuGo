@@ -867,6 +867,134 @@ app.post('/api/reports', authenticate, async (req, res) => {
 });
 
 // ============================================================
+// CHAT / MESSAGES ROUTES (Broker <-> Haydovchi jonli yozishuv)
+// ============================================================
+app.get('/api/messages/unread-count', authenticate, async (req, res) => {
+  try {
+    const row = await get(
+      'SELECT COUNT(*) as cnt FROM messages WHERE receiver_id = ? AND is_read = 0',
+      [req.user.id]
+    );
+    res.json({ unread: Number(row?.cnt || 0) });
+  } catch {
+    res.json({ unread: 0 });
+  }
+});
+
+app.get('/api/chat/conversations', authenticate, async (req, res) => {
+  try {
+    const rows = await query(
+      `SELECT m.*, o.cargo_title, o.from_region, o.to_region, o.price, o.broker_id
+       FROM messages m
+       JOIN orders o ON m.order_id = o.id
+       WHERE m.sender_id = ? OR m.receiver_id = ?
+       ORDER BY m.created_at DESC`,
+      [req.user.id, req.user.id]
+    );
+
+    const convMap = new Map();
+    for (const m of rows) {
+      const peerId = m.sender_id === req.user.id ? m.receiver_id : m.sender_id;
+      const key = `${m.order_id}:${peerId}`;
+      if (!convMap.has(key)) {
+        const peer = await get('SELECT id, full_name, role, truck_model, truck_plate, doc_status FROM users WHERE id = ?', [peerId]);
+        convMap.set(key, {
+          order_id: m.order_id,
+          cargo_title: m.cargo_title,
+          from_region: m.from_region,
+          to_region: m.to_region,
+          price: m.price,
+          peer_id: peerId,
+          peer_name: peer?.full_name || 'Foydalanuvchi',
+          peer_role: peer?.role || '',
+          peer_truck: peer?.truck_model ? `${peer.truck_model} (${peer.truck_plate || ''})` : '',
+          peer_verified: peer?.doc_status === 'verified',
+          last_message: m.body,
+          last_at: m.created_at,
+          unread: 0,
+        });
+      }
+      if (m.receiver_id === req.user.id && m.is_read === 0) {
+        convMap.get(key).unread += 1;
+      }
+    }
+
+    res.json(Array.from(convMap.values()));
+  } catch (err) {
+    console.error('conversations error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+app.get('/api/orders/:id/messages', authenticate, async (req, res) => {
+  try {
+    const orderId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(orderId)) return res.status(400).json({ error: 'Noto\'g\'ri ID' });
+
+    const order = await get('SELECT * FROM orders WHERE id = ?', [orderId]);
+    if (!order) return res.status(404).json({ error: 'E\'lon topilmadi' });
+
+    const peerId = req.user.id === order.broker_id
+      ? parseInt(req.query.peer_id, 10)
+      : order.broker_id;
+
+    if (!Number.isInteger(peerId) || peerId <= 0) {
+      return res.status(400).json({ error: 'Suhbatdosh tanlanmagan' });
+    }
+
+    const messages = await query(
+      `SELECT * FROM messages
+       WHERE order_id = ? AND ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
+       ORDER BY created_at ASC`,
+      [orderId, req.user.id, peerId, peerId, req.user.id]
+    );
+
+    // O'qilgan deb belgilash
+    await run(
+      'UPDATE messages SET is_read = 1 WHERE order_id = ? AND sender_id = ? AND receiver_id = ? AND is_read = 0',
+      [orderId, peerId, req.user.id]
+    );
+
+    res.json(messages);
+  } catch (err) {
+    console.error('get messages error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+app.post('/api/orders/:id/messages', authenticate, async (req, res) => {
+  try {
+    const orderId = parseInt(req.params.id, 10);
+    const body = sanitizeText(req.body.body || '', 500);
+    if (!Number.isInteger(orderId) || !body) {
+      return res.status(400).json({ error: 'Xabar matnini yozing' });
+    }
+
+    const order = await get('SELECT * FROM orders WHERE id = ?', [orderId]);
+    if (!order) return res.status(404).json({ error: 'E\'lon topilmadi' });
+
+    const receiverId = req.user.id === order.broker_id
+      ? parseInt(req.body.receiver_id, 10)
+      : order.broker_id;
+
+    if (!Number.isInteger(receiverId) || receiverId <= 0 || receiverId === req.user.id) {
+      return res.status(400).json({ error: 'Qabul qiluvchi noto\'g\'ri' });
+    }
+
+    const result = await run(
+      'INSERT INTO messages (order_id, sender_id, sender_name, sender_role, receiver_id, body) VALUES (?, ?, ?, ?, ?, ?)',
+      [orderId, req.user.id, req.user.full_name, req.user.role, receiverId, body]
+    );
+
+    const saved = await get('SELECT * FROM messages WHERE id = ?', [result.id]);
+    res.json({ success: true, message: saved });
+  } catch (err) {
+    console.error('post message error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+// ============================================================
 // SETTINGS & ADMIN ROUTES
 // ============================================================
 app.get('/api/settings', async (req, res) => {

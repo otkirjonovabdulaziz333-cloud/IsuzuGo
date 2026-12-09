@@ -1,12 +1,29 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LanguageContext';
-import { Truck, LogOut, ShieldCheck, Menu, X, BookOpen, UserCheck } from 'lucide-react';
+import { Truck, LogOut, ShieldCheck, Menu, X, BookOpen, UserCheck, MessageCircle } from 'lucide-react';
 
-export const Navbar = ({ onOpenAuth, onOpenGuide, onOpenProfile, currentView, setView }) => {
-  const { user, logout } = useAuth();
+export const Navbar = ({ onOpenAuth, onOpenGuide, onOpenProfile, onOpenChat, currentView, setView }) => {
+  const { user, token, logout } = useAuth();
   const { lang, changeLang, t } = useLang();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    if (!token || !user || user.role === 'admin') { setUnreadCount(0); return; }
+    const loadUnread = async () => {
+      try {
+        const res = await fetch('/api/messages/unread-count', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const d = await res.json();
+        setUnreadCount(d.unread || 0);
+      } catch {}
+    };
+    loadUnread();
+    const timer = setInterval(loadUnread, 10000);
+    return () => clearInterval(timer);
+  }, [token, user]);
 
   const LangButtons = () => (
     <div className="flex items-center bg-slate-100 p-0.5 rounded-lg text-[11px] font-bold">
@@ -64,16 +81,30 @@ export const Navbar = ({ onOpenAuth, onOpenGuide, onOpenProfile, currentView, se
             {user ? (
               <>
                 {user.role !== 'admin' && (
-                  <button
-                    onClick={onOpenProfile}
-                    className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition-all cursor-pointer"
-                  >
-                    <UserCheck className="w-4 h-4 text-blue-600" />
-                    <span>{t('profile')}</span>
-                    {user.doc_status === 'verified' && (
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                    )}
-                  </button>
+                  <>
+                    <button
+                      onClick={onOpenChat}
+                      className="relative flex items-center gap-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded-lg transition-all cursor-pointer"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Chat</span>
+                      {unreadCount > 0 && (
+                        <span className="bg-red-500 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">
+                          {unreadCount}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      onClick={onOpenProfile}
+                      className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition-all cursor-pointer"
+                    >
+                      <UserCheck className="w-4 h-4 text-blue-600" />
+                      <span>{t('profile')}</span>
+                      {user.doc_status === 'verified' && (
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                      )}
+                    </button>
+                  </>
                 )}
 
                 {user.role === 'admin' && (
@@ -126,6 +157,20 @@ export const Navbar = ({ onOpenAuth, onOpenGuide, onOpenProfile, currentView, se
 
           {/* Mobile controls */}
           <div className="flex md:hidden items-center gap-1.5">
+            {user && user.role !== 'admin' && (
+              <button
+                onClick={onOpenChat}
+                className="relative p-2 rounded-lg bg-blue-50 text-blue-600 cursor-pointer"
+                title="Chat"
+              >
+                <MessageCircle className="w-5 h-5" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+            )}
             <LangButtons />
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}

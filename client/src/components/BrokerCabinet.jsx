@@ -5,10 +5,10 @@ import {
   PlusCircle, ListOrdered, Globe2, Truck, MapPin, 
   CheckCircle, XCircle, Trash2, Calendar, Phone, 
   RotateCw, CheckCircle2, AlertCircle, EyeOff,
-  Users, Star, ShieldCheck, X, Flag, PhoneCall
+  Users, Star, ShieldCheck, X, Flag, PhoneCall, MessageCircle
 } from 'lucide-react';
 
-export const BrokerCabinet = () => {
+export const BrokerCabinet = ({ onOpenChat }) => {
   const { user, token } = useAuth();
 
   const [activeTab, setActiveTab] = useState('my_orders'); // 'add_order' | 'my_orders' | 'other_brokers'
@@ -763,7 +763,23 @@ export const BrokerCabinet = () => {
                     <div className="text-xs font-bold text-emerald-700">Taklif narxi: {b.proposed_price}</div>
                     {b.note && <p className="text-xs text-slate-600 italic">"{b.note}"</p>}
 
-                    <div className="flex gap-2 pt-1">
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        onClick={() => {
+                          setBidsModalOrder(null);
+                          onOpenChat({
+                            order_id: bidsModalOrder.id,
+                            peer_id: b.carrier_id,
+                            peer_name: b.carrier_name,
+                            cargo_title: bidsModalOrder.cargo_title,
+                            from_region: bidsModalOrder.from_region,
+                            to_region: bidsModalOrder.to_region,
+                          });
+                        }}
+                        className="px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" /> Chat
+                      </button>
                       <a href={`tel:${b.carrier_phone}`}
                         className="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center gap-1">
                         <PhoneCall className="w-3.5 h-3.5" /> Qo‘ng‘iroq
