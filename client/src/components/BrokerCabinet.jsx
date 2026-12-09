@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { REGIONS_DATA, BODY_TYPES } from '../data/regions';
+import { UserTrustModal, SvetoforBadge } from './UserTrustModal';
 import { 
   PlusCircle, ListOrdered, Globe2, Truck, MapPin, 
   CheckCircle, XCircle, Trash2, Calendar, Phone, 
@@ -42,6 +43,7 @@ export const BrokerCabinet = ({ onOpenChat }) => {
   const [reviewComment, setReviewComment] = useState('');
   const [reportTarget, setReportTarget] = useState(null);
   const [reportReason, setReportReason] = useState('');
+  const [trustUserId, setTrustUserId] = useState(null);
 
   const openBidsModal = async (ord) => {
     setBidsModalOrder(ord);
@@ -737,21 +739,30 @@ export const BrokerCabinet = ({ onOpenChat }) => {
                 {orderBids.map((b) => (
                   <div key={b.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-1.5 font-bold text-slate-900 text-sm">
-                          <span>{b.carrier_name}</span>
+                      <div className="space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => setTrustUserId(b.carrier_id)}
+                          className="flex items-center gap-1.5 font-bold text-slate-900 text-sm hover:text-blue-600 cursor-pointer text-left"
+                        >
+                          <span className="underline decoration-dotted">{b.carrier_name}</span>
                           {b.doc_status === 'verified' && (
-                            <ShieldCheck className="w-4 h-4 text-emerald-600" title="Tasdiqlangan haydovchi" />
+                            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" title="Tasdiqlangan haydovchi" />
                           )}
+                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs text-slate-500 font-mono">{b.carrier_phone}</span>
+                          {b.traffic_light && <SvetoforBadge light={b.traffic_light} size="xs" />}
                         </div>
-                        <div className="text-xs text-slate-500 font-mono">{b.carrier_phone}</div>
                       </div>
-                      {b.rating_count > 0 && (
-                        <span className="flex items-center gap-1 text-xs font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-lg">
-                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                          {b.rating_avg} ({b.rating_count})
-                        </span>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => setTrustUserId(b.carrier_id)}
+                        className="flex items-center gap-1 text-xs font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-lg cursor-pointer shrink-0"
+                      >
+                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                        <span>{b.rating_count > 0 ? `${b.rating_avg} (${b.rating_count})` : 'Sharhlar'}</span>
+                      </button>
                     </div>
 
                     {(b.truck_model || b.truck_plate || b.truck_capacity) && (
@@ -854,6 +865,11 @@ export const BrokerCabinet = ({ onOpenChat }) => {
           </div>
         </div>
       )}
+      <UserTrustModal
+        userId={trustUserId}
+        onClose={() => setTrustUserId(null)}
+        onBlocked={() => { if (bidsModalOrder) openBidsModal(bidsModalOrder); }}
+      />
     </div>
   );
 };

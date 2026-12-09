@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LanguageContext';
 import { REGIONS_DATA, BODY_TYPES_FILTER } from '../data/regions';
+import { UserTrustModal, SvetoforBadge } from './UserTrustModal';
 import {
   Truck, Phone, PhoneCall, Filter, RotateCcw, Calendar,
   CheckCircle2, AlertTriangle, Search, Eye, Loader2, Send,
@@ -39,6 +40,7 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
   const [reviewComment, setReviewComment] = useState('');
   const [reportTarget, setReportTarget] = useState(null); // { id, name }
   const [reportReason, setReportReason] = useState('');
+  const [trustUserId, setTrustUserId] = useState(null);
 
   const [toastMsg, setToastMsg] = useState(null);
   const regionNames = Object.keys(REGIONS_DATA);
@@ -339,19 +341,32 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
                     </div>
                   </div>
 
-                  {/* Broker info + Trust badge + Rating */}
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 pt-1">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="truncate">{t('broker')} <b className="text-slate-700">{ord.broker_name}</b></span>
-                      {ord.broker_doc_status === 'verified' && (
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" title={t('verifiedBadge')} />
-                      )}
-                    </div>
-                    {ord.broker_rating_count > 0 && (
-                      <span className="flex items-center gap-0.5 font-bold text-amber-600 shrink-0">
+                  {/* Broker info + Svetofor + Trust badge + Rating (bosib sharhlarni ko'rish) */}
+                  <div className="pt-1 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                      <button
+                        type="button"
+                        onClick={() => setTrustUserId(ord.broker_id)}
+                        className="flex items-center gap-1.5 min-w-0 hover:text-blue-600 cursor-pointer text-left"
+                      >
+                        <span className="truncate">{t('broker')} <b className="text-slate-800 underline decoration-dotted">{ord.broker_name}</b></span>
+                        {ord.broker_doc_status === 'verified' && (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" title={t('verifiedBadge')} />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTrustUserId(ord.broker_id)}
+                        className="flex items-center gap-0.5 font-bold text-amber-600 shrink-0 cursor-pointer"
+                      >
                         <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                        {ord.broker_rating_avg} ({ord.broker_rating_count})
-                      </span>
+                        <span>{ord.broker_rating_count > 0 ? `${ord.broker_rating_avg} (${ord.broker_rating_count})` : 'Sharhlar'}</span>
+                      </button>
+                    </div>
+                    {ord.broker_traffic_light && (
+                      <button type="button" onClick={() => setTrustUserId(ord.broker_id)} className="cursor-pointer">
+                        <SvetoforBadge light={ord.broker_traffic_light} size="xs" />
+                      </button>
                     )}
                   </div>
                 </div>
@@ -544,6 +559,11 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
           </div>
         </div>
       )}
+      <UserTrustModal
+        userId={trustUserId}
+        onClose={() => setTrustUserId(null)}
+        onBlocked={loadOrders}
+      />
     </div>
   );
 };

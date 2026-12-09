@@ -158,16 +158,20 @@ export const ProfileModal = ({ isOpen, onClose }) => {
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
-              {user.role === 'carrier' ? 'Guvohnoma / Texpasport seriyasi:' : 'Korxona / Pasport ma’lumoti:'}
+              {user.role === 'carrier'
+                ? 'Haydovchilik guvohnomasi (prava) / Texpasport seriyasi:'
+                : 'Firma / YaTT nomi va STIR (INN) raqami:'}
             </label>
             <input type="text" value={docInfo} onChange={e => setDocInfo(e.target.value)}
-              placeholder="Masalan: AA 1234567"
+              placeholder={user.role === 'carrier' ? 'Masalan: Prava AA 1234567' : 'Masalan: YaTT Alimov / STIR 123456789'}
               className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm" />
           </div>
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
-              Hujjat rasmi (ixtiyoriy, max 1.8 MB):
+              {user.role === 'carrier'
+                ? 'Tex-pasport yoki prava rasmini yuklang (yashil galochka uchun):'
+                : 'Firma / YaTT guvohnomasi rasmini yuklang (yashil galochka uchun):'}
             </label>
             <label className="flex items-center justify-center gap-2 w-full py-3 border-2 border-dashed border-slate-300 rounded-xl cursor-pointer hover:border-blue-500 hover:bg-blue-50/40 transition-all text-xs font-bold text-slate-600">
               <Upload className="w-4 h-4 text-blue-600" />

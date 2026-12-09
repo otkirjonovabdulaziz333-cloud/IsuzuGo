@@ -489,6 +489,16 @@ app.put('/api/profile', authenticate, async (req, res) => {
   }
 });
 
+const computeTrafficLight = ({ doc_status, rating_avg, rating_count, is_blocked, open_reports = 0 }) => {
+  if (is_blocked || Number(open_reports) >= 2 || (Number(rating_count) >= 2 && Number(rating_avg) < 3.0)) {
+    return 'red';
+  }
+  if (doc_status === 'verified' && (Number(rating_count) === 0 || Number(rating_avg) >= 4.0) && Number(open_reports) === 0) {
+    return 'green';
+  }
+  return 'yellow';
+};
+
 // ============================================================
 // ORDERS & WORKFLOW ROUTES
 // ============================================================
@@ -501,6 +511,8 @@ app.get('/api/orders', optionalAuth, async (req, res) => {
         u.rating_avg as broker_rating_avg,
         u.rating_count as broker_rating_count,
         u.doc_status as broker_doc_status,
+        u.is_blocked as broker_is_blocked,
+        (SELECT COUNT(*) FROM reports r WHERE r.target_user_id = o.broker_id AND r.status = 'open') as broker_open_reports,
         (SELECT COUNT(*) FROM order_bids b WHERE b.order_id = o.id AND b.status = 'pending') as bids_count
       FROM orders o
       LEFT JOIN users u ON o.broker_id = u.id
@@ -521,6 +533,13 @@ app.get('/api/orders', optionalAuth, async (req, res) => {
 
     const orders = await query(sql, params);
 
+    // Shaxsiy qora ro'yxatdagi brokerlar e'lonlarini yashirish
+    let blockedSet = new Set();
+    if (req.user) {
+      const blocks = await query('SELECT blocked_id FROM user_blocks WHERE blocker_id = ?', [req.user.id]);
+      blocks.forEach(b => blockedSet.add(b.blocked_id));
+    }
+
     // Agar haydovchi kirgan bo'lsa, qaysi e'lonlarga taklif yuborganini biriktiramiz
     let myBidsMap = {};
     if (req.user && req.user.role === 'carrier') {
@@ -528,20 +547,29 @@ app.get('/api/orders', optionalAuth, async (req, res) => {
       myBids.forEach(b => { myBidsMap[b.order_id] = b; });
     }
 
-    const result = orders.map(o => {
-      const isOwnerOrAdmin = req.user && (req.user.id === o.broker_id || req.user.role === 'admin');
-      const isAssignedCarrier = req.user && o.assigned_carrier_id === req.user.id;
-      const myBid = myBidsMap[o.id] || null;
+    const result = orders
+      .filter(o => !blockedSet.has(o.broker_id))
+      .map(o => {
+        const isOwnerOrAdmin = req.user && (req.user.id === o.broker_id || req.user.role === 'admin');
+        const isAssignedCarrier = req.user && o.assigned_carrier_id === req.user.id;
+        const myBid = myBidsMap[o.id] || null;
+        const broker_traffic_light = computeTrafficLight({
+          doc_status: o.broker_doc_status,
+          rating_avg: o.broker_rating_avg,
+          rating_count: o.broker_rating_count,
+          is_blocked: o.broker_is_blocked,
+          open_reports: o.broker_open_reports,
+        });
 
-      if (isOwnerOrAdmin || isAssignedCarrier) {
-        return { ...o, phone_masked: false, my_bid: myBid };
-      }
-      const phone = o.contact_phone || '';
-      const masked = phone.length > 6
-        ? phone.slice(0, Math.min(7, phone.length)) + ' *** ' + phone.slice(-2)
-        : '*** ****';
-      return { ...o, contact_phone: masked, phone_masked: true, my_bid: myBid };
-    });
+        if (isOwnerOrAdmin || isAssignedCarrier) {
+          return { ...o, broker_traffic_light, phone_masked: false, my_bid: myBid };
+        }
+        const phone = o.contact_phone || '';
+        const masked = phone.length > 6
+          ? phone.slice(0, Math.min(7, phone.length)) + ' *** ' + phone.slice(-2)
+          : '*** ****';
+        return { ...o, broker_traffic_light, contact_phone: masked, phone_masked: true, my_bid: myBid };
+      });
 
     res.json(result);
   } catch (err) {
@@ -641,14 +669,24 @@ app.get('/api/orders/:id/bids', authenticate, async (req, res) => {
     }
 
     const bids = await query(
-      `SELECT b.*, u.truck_model, u.truck_plate, u.truck_capacity, u.doc_status, u.rating_avg, u.rating_count
+      `SELECT b.*, u.truck_model, u.truck_plate, u.truck_capacity, u.doc_status, u.rating_avg, u.rating_count, u.is_blocked,
+              (SELECT COUNT(*) FROM reports r WHERE r.target_user_id = b.carrier_id AND r.status = 'open') as open_reports
        FROM order_bids b
        LEFT JOIN users u ON b.carrier_id = u.id
        WHERE b.order_id = ?
        ORDER BY b.created_at DESC`,
       [orderId]
     );
-    res.json(bids);
+    const blocks = await query('SELECT blocked_id FROM user_blocks WHERE blocker_id = ?', [req.user.id]);
+    const blockedSet = new Set(blocks.map(bl => bl.blocked_id));
+    res.json(
+      bids
+        .filter(b => !blockedSet.has(b.carrier_id))
+        .map(b => ({
+          ...b,
+          traffic_light: computeTrafficLight(b),
+        }))
+    );
   } catch (err) {
     console.error('get bids error:', err);
     res.status(500).json({ error: 'Server xatosi' });
@@ -866,6 +904,98 @@ app.post('/api/reports', authenticate, async (req, res) => {
   }
 });
 
+// Foydalanuvchi ishonch pasporti (Svetofor + sharhlar)
+app.get('/api/users/:id/trust', optionalAuth, async (req, res) => {
+  try {
+    const userId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(userId)) return res.status(400).json({ error: 'Noto\'g\'ri ID' });
+
+    const u = await get(
+      'SELECT id, full_name, role, truck_model, truck_plate, truck_capacity, doc_status, doc_info, rating_avg, rating_count, is_blocked, created_at FROM users WHERE id = ?',
+      [userId]
+    );
+    if (!u) return res.status(404).json({ error: 'Foydalanuvchi topilmadi' });
+
+    const repRow = await get('SELECT COUNT(*) as cnt FROM reports WHERE target_user_id = ? AND status = \'open\'', [userId]);
+    const openReports = Number(repRow?.cnt || 0);
+    const reviews = await query(
+      'SELECT id, from_user_name, rating, comment, created_at FROM reviews WHERE to_user_id = ? ORDER BY created_at DESC LIMIT 20',
+      [userId]
+    );
+
+    let isBlockedByMe = false;
+    if (req.user) {
+      const b = await get('SELECT id FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', [req.user.id, userId]);
+      isBlockedByMe = Boolean(b);
+    }
+
+    res.json({
+      user: {
+        ...u,
+        open_reports: openReports,
+        traffic_light: computeTrafficLight({ ...u, open_reports: openReports }),
+        is_blocked_by_me: isBlockedByMe,
+      },
+      reviews,
+    });
+  } catch (err) {
+    console.error('trust error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+// Shaxsiy qora ro'yxat (Block / Unblock)
+app.get('/api/blocks', authenticate, async (req, res) => {
+  try {
+    const rows = await query(
+      `SELECT b.id, b.blocked_id, b.reason, b.created_at, u.full_name, u.role
+       FROM user_blocks b
+       JOIN users u ON b.blocked_id = u.id
+       WHERE b.blocker_id = ?
+       ORDER BY b.created_at DESC`,
+      [req.user.id]
+    );
+    res.json(rows);
+  } catch {
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+app.post('/api/blocks/:id', authenticate, async (req, res) => {
+  try {
+    const blockedId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(blockedId) || blockedId === req.user.id) {
+      return res.status(400).json({ error: 'Noto\'g\'ri foydalanuvchi' });
+    }
+    const reason = sanitizeText(req.body?.reason || '', 200);
+    if (process.env.DATABASE_URL) {
+      await run(
+        'INSERT INTO user_blocks (blocker_id, blocked_id, reason) VALUES (?, ?, ?) ON CONFLICT (blocker_id, blocked_id) DO NOTHING',
+        [req.user.id, blockedId, reason]
+      );
+    } else {
+      await run(
+        'INSERT OR IGNORE INTO user_blocks (blocker_id, blocked_id, reason) VALUES (?, ?, ?)',
+        [req.user.id, blockedId, reason]
+      );
+    }
+    res.json({ success: true, message: 'Foydalanuvchi qora ro\'yxatingizga qo\'shildi' });
+  } catch (err) {
+    console.error('block error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+app.delete('/api/blocks/:id', authenticate, async (req, res) => {
+  try {
+    const blockedId = parseInt(req.params.id, 10);
+    await run('DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', [req.user.id, blockedId]);
+    res.json({ success: true, message: 'Qora ro\'yxatdan chiqarildi' });
+  } catch {
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
 // ============================================================
 // CHAT / MESSAGES ROUTES (Broker <-> Haydovchi jonli yozishuv)
 // ============================================================
@@ -979,6 +1109,14 @@ app.post('/api/orders/:id/messages', authenticate, async (req, res) => {
 
     if (!Number.isInteger(receiverId) || receiverId <= 0 || receiverId === req.user.id) {
       return res.status(400).json({ error: 'Qabul qiluvchi noto\'g\'ri' });
+    }
+
+    const blk = await get(
+      'SELECT id FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)',
+      [req.user.id, receiverId, receiverId, req.user.id]
+    );
+    if (blk) {
+      return res.status(403).json({ error: 'Ushbu foydalanuvchi bilan yozishuv bloklangan' });
     }
 
     const result = await run(
