@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { REGIONS_DATA, BODY_TYPES } from '../data/regions';
 import { UserTrustModal, SvetoforBadge } from './UserTrustModal';
+import { MarketRatesCard } from './MarketRatesCard';
 import { 
   PlusCircle, ListOrdered, Globe2, Truck, MapPin, 
   CheckCircle, XCircle, Trash2, Calendar, Phone, 
   RotateCw, CheckCircle2, AlertCircle, EyeOff,
-  Users, Star, ShieldCheck, X, Flag, PhoneCall, MessageCircle
+  Users, Star, ShieldCheck, X, Flag, PhoneCall, MessageCircle, StickyNote
 } from 'lucide-react';
 
 export const BrokerCabinet = ({ onOpenChat }) => {
@@ -44,6 +45,25 @@ export const BrokerCabinet = ({ onOpenChat }) => {
   const [reportTarget, setReportTarget] = useState(null);
   const [reportReason, setReportReason] = useState('');
   const [trustUserId, setTrustUserId] = useState(null);
+  const [driverNoteTarget, setDriverNoteTarget] = useState(null); // { carrier_id, name }
+  const [driverNoteText, setDriverNoteText] = useState('');
+
+  const handleSaveDriverNote = async (e) => {
+    e.preventDefault();
+    if (!driverNoteTarget) return;
+    try {
+      const res = await fetch('/api/notes', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ target_type: 'user', target_id: driverNoteTarget.carrier_id, note: driverNoteText }),
+      });
+      const d = await res.json();
+      if (res.ok) {
+        setOrderBids(prev => prev.map(b => b.carrier_id === driverNoteTarget.carrier_id ? { ...b, my_note: d.note } : b));
+        setDriverNoteTarget(null);
+      }
+    } catch {}
+  };
 
   const openBidsModal = async (ord) => {
     setBidsModalOrder(ord);
@@ -299,7 +319,8 @@ export const BrokerCabinet = ({ onOpenChat }) => {
 
       {/* 1. ADD ORDER FORM */}
       {activeTab === 'add_order' && (
-        <div className="bg-white rounded-3xl p-5 sm:p-7 shadow-xs border border-slate-200 max-w-2xl mx-auto">
+        <div className="bg-white rounded-3xl p-5 sm:p-7 shadow-xs border border-slate-200 max-w-2xl mx-auto space-y-5">
+          <MarketRatesCard fromRegion={fromRegion} toRegion={toRegion} />
           <div className="flex items-center gap-3 pb-5 border-b border-slate-100 mb-5">
             <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center">
               <PlusCircle className="w-6 h-6" />
@@ -774,6 +795,28 @@ export const BrokerCabinet = ({ onOpenChat }) => {
                     <div className="text-xs font-bold text-emerald-700">Taklif narxi: {b.proposed_price}</div>
                     {b.note && <p className="text-xs text-slate-600 italic">"{b.note}"</p>}
 
+                    {/* Brokerning haydovchi haqida shaxsiy eslatmasi */}
+                    <div>
+                      {b.my_note ? (
+                        <button
+                          type="button"
+                          onClick={() => { setDriverNoteTarget({ carrier_id: b.carrier_id, name: b.carrier_name }); setDriverNoteText(b.my_note); }}
+                          className="w-full text-left bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5 text-[11px] text-amber-900 flex items-start gap-1.5 cursor-pointer"
+                        >
+                          <StickyNote className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                          <span><b>Mening eslatmam:</b> {b.my_note}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => { setDriverNoteTarget({ carrier_id: b.carrier_id, name: b.carrier_name }); setDriverNoteText(''); }}
+                          className="text-[11px] text-slate-400 hover:text-amber-700 flex items-center gap-1 cursor-pointer font-medium"
+                        >
+                          <StickyNote className="w-3 h-3" /> + Haydovchi haqida shaxsiy eslatma
+                        </button>
+                      )}
+                    </div>
+
                     <div className="flex flex-wrap gap-2 pt-1">
                       <button
                         onClick={() => {
@@ -870,6 +913,32 @@ export const BrokerCabinet = ({ onOpenChat }) => {
         onClose={() => setTrustUserId(null)}
         onBlocked={() => { if (bidsModalOrder) openBidsModal(bidsModalOrder); }}
       />
+
+      {driverNoteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-slate-900 flex items-center gap-1.5">
+                <StickyNote className="w-4 h-4 text-amber-500" /> Shaxsiy eslatma
+              </h3>
+              <button onClick={() => setDriverNoteTarget(null)} className="p-1 text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+            <p className="text-xs text-slate-500">Haydovchi: <b>{driverNoteTarget.name}</b> (faqat sizga ko‘rinadi)</p>
+            <form onSubmit={handleSaveDriverNote} className="space-y-3">
+              <textarea
+                rows={3}
+                value={driverNoteText}
+                onChange={e => setDriverNoteText(e.target.value)}
+                placeholder="Masalan: Narxni 2.2 mln ga tushirdi, ishonchli..."
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs"
+              />
+              <button type="submit" className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm cursor-pointer">
+                Saqlash
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

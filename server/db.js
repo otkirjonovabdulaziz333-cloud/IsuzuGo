@@ -189,6 +189,28 @@ if (process.env.DATABASE_URL) {
     `);
 
     await pool.query(`
+      CREATE TABLE IF NOT EXISTS favorites (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        order_id INTEGER NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE(user_id, order_id)
+      )
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS private_notes (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        target_type TEXT NOT NULL CHECK(target_type IN ('order', 'user')),
+        target_id INTEGER NOT NULL,
+        note TEXT NOT NULL,
+        updated_at TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE(user_id, target_type, target_id)
+      )
+    `);
+
+    await pool.query(`
       CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -398,6 +420,28 @@ if (process.env.DATABASE_URL) {
         reason TEXT DEFAULT '',
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(blocker_id, blocked_id)
+      )
+    `);
+
+    await run(`
+      CREATE TABLE IF NOT EXISTS favorites (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        order_id INTEGER NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_id, order_id)
+      )
+    `);
+
+    await run(`
+      CREATE TABLE IF NOT EXISTS private_notes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        target_type TEXT NOT NULL CHECK(target_type IN ('order', 'user')),
+        target_id INTEGER NOT NULL,
+        note TEXT NOT NULL,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_id, target_type, target_id)
       )
     `);
 

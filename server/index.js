@@ -542,9 +542,17 @@ app.get('/api/orders', optionalAuth, async (req, res) => {
 
     // Agar haydovchi kirgan bo'lsa, qaysi e'lonlarga taklif yuborganini biriktiramiz
     let myBidsMap = {};
-    if (req.user && req.user.role === 'carrier') {
-      const myBids = await query('SELECT order_id, status, proposed_price FROM order_bids WHERE carrier_id = ?', [req.user.id]);
-      myBids.forEach(b => { myBidsMap[b.order_id] = b; });
+    let favSet = new Set();
+    let orderNotesMap = {};
+    if (req.user) {
+      if (req.user.role === 'carrier') {
+        const myBids = await query('SELECT order_id, status, proposed_price FROM order_bids WHERE carrier_id = ?', [req.user.id]);
+        myBids.forEach(b => { myBidsMap[b.order_id] = b; });
+      }
+      const favs = await query('SELECT order_id FROM favorites WHERE user_id = ?', [req.user.id]);
+      favs.forEach(f => favSet.add(f.order_id));
+      const notes = await query("SELECT target_id, note FROM private_notes WHERE user_id = ? AND target_type = 'order'", [req.user.id]);
+      notes.forEach(n => { orderNotesMap[n.target_id] = n.note; });
     }
 
     const result = orders
@@ -553,6 +561,8 @@ app.get('/api/orders', optionalAuth, async (req, res) => {
         const isOwnerOrAdmin = req.user && (req.user.id === o.broker_id || req.user.role === 'admin');
         const isAssignedCarrier = req.user && o.assigned_carrier_id === req.user.id;
         const myBid = myBidsMap[o.id] || null;
+        const is_favorited = favSet.has(o.id);
+        const my_note = orderNotesMap[o.id] || '';
         const broker_traffic_light = computeTrafficLight({
           doc_status: o.broker_doc_status,
           rating_avg: o.broker_rating_avg,
@@ -562,13 +572,13 @@ app.get('/api/orders', optionalAuth, async (req, res) => {
         });
 
         if (isOwnerOrAdmin || isAssignedCarrier) {
-          return { ...o, broker_traffic_light, phone_masked: false, my_bid: myBid };
+          return { ...o, broker_traffic_light, phone_masked: false, my_bid: myBid, is_favorited, my_note };
         }
         const phone = o.contact_phone || '';
         const masked = phone.length > 6
           ? phone.slice(0, Math.min(7, phone.length)) + ' *** ' + phone.slice(-2)
           : '*** ****';
-        return { ...o, broker_traffic_light, contact_phone: masked, phone_masked: true, my_bid: myBid };
+        return { ...o, broker_traffic_light, contact_phone: masked, phone_masked: true, my_bid: myBid, is_favorited, my_note };
       });
 
     res.json(result);
@@ -679,12 +689,16 @@ app.get('/api/orders/:id/bids', authenticate, async (req, res) => {
     );
     const blocks = await query('SELECT blocked_id FROM user_blocks WHERE blocker_id = ?', [req.user.id]);
     const blockedSet = new Set(blocks.map(bl => bl.blocked_id));
+    const driverNotes = await query("SELECT target_id, note FROM private_notes WHERE user_id = ? AND target_type = 'user'", [req.user.id]);
+    const notesMap = {};
+    driverNotes.forEach(n => { notesMap[n.target_id] = n.note; });
     res.json(
       bids
         .filter(b => !blockedSet.has(b.carrier_id))
         .map(b => ({
           ...b,
           traffic_light: computeTrafficLight(b),
+          my_note: notesMap[b.carrier_id] || '',
         }))
     );
   } catch (err) {
@@ -1128,6 +1142,126 @@ app.post('/api/orders/:id/messages', authenticate, async (req, res) => {
     res.json({ success: true, message: saved });
   } catch (err) {
     console.error('post message error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+// ============================================================
+// FAVORITES, PRIVATE NOTES & MARKET RATES (DAT One / ATI.SU)
+// ============================================================
+app.post('/api/favorites/:orderId', authenticate, async (req, res) => {
+  try {
+    const orderId = parseInt(req.params.orderId, 10);
+    if (!Number.isInteger(orderId) || orderId <= 0) return res.status(400).json({ error: 'Noto\'g\'ri ID' });
+
+    const existing = await get('SELECT id FROM favorites WHERE user_id = ? AND order_id = ?', [req.user.id, orderId]);
+    if (existing) {
+      await run('DELETE FROM favorites WHERE id = ?', [existing.id]);
+      return res.json({ favorited: false });
+    }
+    await run('INSERT INTO favorites (user_id, order_id) VALUES (?, ?)', [req.user.id, orderId]);
+    res.json({ favorited: true });
+  } catch (err) {
+    console.error('fav toggle error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+app.put('/api/notes', authenticate, async (req, res) => {
+  try {
+    const targetType = req.body.target_type === 'user' ? 'user' : 'order';
+    const targetId = parseInt(req.body.target_id, 10);
+    const note = sanitizeText(req.body.note || '', 300);
+
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      return res.status(400).json({ error: 'Noto\'g\'ri ID' });
+    }
+
+    if (!note) {
+      await run('DELETE FROM private_notes WHERE user_id = ? AND target_type = ? AND target_id = ?', [req.user.id, targetType, targetId]);
+      return res.json({ success: true, note: '' });
+    }
+
+    if (process.env.DATABASE_URL) {
+      await run(
+        `INSERT INTO private_notes (user_id, target_type, target_id, note, updated_at)
+         VALUES (?, ?, ?, ?, NOW())
+         ON CONFLICT (user_id, target_type, target_id) DO UPDATE SET note = ?, updated_at = NOW()`,
+        [req.user.id, targetType, targetId, note, note]
+      );
+    } else {
+      await run(
+        `INSERT OR REPLACE INTO private_notes (user_id, target_type, target_id, note, updated_at)
+         VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+        [req.user.id, targetType, targetId, note]
+      );
+    }
+
+    res.json({ success: true, note });
+  } catch (err) {
+    console.error('save note error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+const parsePriceValue = (raw) => {
+  if (typeof raw !== 'string') return 0;
+  const lower = raw.toLowerCase().replace(/,/g, '.');
+  const numMatch = lower.match(/(\d+(?:\.\d+)?)/);
+  if (!numMatch) return 0;
+  let val = parseFloat(lower.replace(/\s+/g, '').match(/(\d+(?:\.\d+)?)/)?.[1] || '0');
+  if (lower.includes('mln') || lower.includes('млн')) {
+    if (val < 1000) val *= 1_000_000;
+  } else {
+    const digitsOnly = lower.replace(/[^\d]/g, '');
+    if (digitsOnly.length >= 5) val = parseInt(digitsOnly, 10);
+  }
+  if (val < 100_000 || val > 100_000_000) return 0;
+  return Math.round(val);
+};
+
+app.get('/api/market-rates', async (req, res) => {
+  try {
+    const { from_region, to_region } = req.query;
+    const sql = process.env.DATABASE_URL
+      ? `SELECT from_region, to_region, price FROM orders WHERE created_at > NOW() - INTERVAL '30 days'`
+      : `SELECT from_region, to_region, price FROM orders WHERE created_at > datetime('now', '-30 days')`;
+
+    const rows = await query(sql);
+    const map = new Map();
+
+    for (const r of rows) {
+      const p = parsePriceValue(r.price);
+      if (!p) continue;
+      const key = `${r.from_region}|||${r.to_region}`;
+      if (!map.has(key)) map.set(key, { from_region: r.from_region, to_region: r.to_region, prices: [] });
+      map.get(key).prices.push(p);
+    }
+
+    const routes = Array.from(map.values())
+      .map(item => {
+        const min = Math.min(...item.prices);
+        const max = Math.max(...item.prices);
+        const avg = Math.round(item.prices.reduce((a, b) => a + b, 0) / item.prices.length);
+        return {
+          from_region: item.from_region,
+          to_region: item.to_region,
+          count: item.prices.length,
+          min_price: min,
+          max_price: max,
+          avg_price: avg,
+        };
+      })
+      .sort((a, b) => b.count - a.count);
+
+    let matched = null;
+    if (from_region && to_region) {
+      matched = routes.find(r => r.from_region === from_region && r.to_region === to_region) || null;
+    }
+
+    res.json({ matched, routes: routes.slice(0, 6) });
+  } catch (err) {
+    console.error('market-rates error:', err);
     res.status(500).json({ error: 'Server xatosi' });
   }
 });
