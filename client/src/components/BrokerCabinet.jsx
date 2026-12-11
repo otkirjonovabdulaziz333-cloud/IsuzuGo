@@ -26,6 +26,7 @@ export const BrokerCabinet = ({ onOpenChat }) => {
   const [price, setPrice] = useState('');
   const [contactPhone, setContactPhone] = useState(user?.phone || '+998 ');
   const [notes, setNotes] = useState('');
+  const [ttlHours, setTtlHours] = useState(72);
 
   const [submitting, setSubmitting] = useState(false);
   const [formMsg, setFormMsg] = useState(null);
@@ -208,6 +209,7 @@ export const BrokerCabinet = ({ onOpenChat }) => {
           price: price || 'Kelishiladi',
           contact_phone: contactPhone || user.phone,
           notes,
+          ttl_hours: ttlHours,
         }),
       });
 
@@ -445,8 +447,8 @@ export const BrokerCabinet = ({ onOpenChat }) => {
               </div>
             </div>
 
-            {/* Body type & Price */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Body type, Price & TTL */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Kerakli kuzov turi *:
@@ -459,6 +461,21 @@ export const BrokerCabinet = ({ onOpenChat }) => {
                   {BODY_TYPES.map((b) => (
                     <option key={b} value={b}>{b}</option>
                   ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  E’lon muddati:
+                </label>
+                <select
+                  value={ttlHours}
+                  onChange={(e) => setTtlHours(Number(e.target.value))}
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm bg-white font-medium"
+                >
+                  <option value={24}>24 soat (1 kun)</option>
+                  <option value={48}>48 soat (2 kun)</option>
+                  <option value={72}>72 soat (3 kun)</option>
                 </select>
               </div>
 
@@ -669,7 +686,7 @@ export const BrokerCabinet = ({ onOpenChat }) => {
                           {isActive ? (
                             <>
                               <XCircle className="w-3.5 h-3.5" />
-                              <span>Yopish</span>
+                              <span>✓ Yuk topildi (Yopish)</span>
                             </>
                           ) : (
                             <>

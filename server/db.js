@@ -9,6 +9,12 @@ if (process.env.DATABASE_URL) {
   const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: { rejectUnauthorized: false },
+    max: 10,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000,
+  });
+  pool.on('error', (err) => {
+    console.error('[PG POOL ERROR]', err.message);
   });
 
   const query = async (sql, params = []) => {
@@ -69,6 +75,7 @@ if (process.env.DATABASE_URL) {
       "rating_avg REAL DEFAULT 0",
       "rating_count INTEGER DEFAULT 0",
       "blacklist_reason TEXT DEFAULT ''",
+      "keys_balance INTEGER DEFAULT 0",
     ];
     for (const col of userCols) {
       await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${col}`);
@@ -119,6 +126,7 @@ if (process.env.DATABASE_URL) {
     `);
     await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS assigned_carrier_id INTEGER`);
     await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS assigned_carrier_name TEXT DEFAULT ''`);
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS expires_at BIGINT DEFAULT 0`);
     await pool.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check`);
 
     await pool.query(`
@@ -309,6 +317,7 @@ if (process.env.DATABASE_URL) {
       "rating_avg REAL DEFAULT 0",
       "rating_count INTEGER DEFAULT 0",
       "blacklist_reason TEXT DEFAULT ''",
+      "keys_balance INTEGER DEFAULT 0",
     ];
     for (const col of userCols) {
       await ensureSqliteCol('users', col);
@@ -355,6 +364,7 @@ if (process.env.DATABASE_URL) {
     `);
     await ensureSqliteCol('orders', 'assigned_carrier_id INTEGER');
     await ensureSqliteCol('orders', "assigned_carrier_name TEXT DEFAULT ''");
+    await ensureSqliteCol('orders', 'expires_at INTEGER DEFAULT 0');
 
     await run(`
       CREATE TABLE IF NOT EXISTS order_bids (

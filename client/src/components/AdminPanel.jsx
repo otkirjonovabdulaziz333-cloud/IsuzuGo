@@ -156,6 +156,25 @@ export const AdminPanel = () => {
     } catch (e) { showMsg('error', 'Xatolik'); }
   };
 
+  const handleDownloadBackup = async () => {
+    try {
+      const res = await fetch('/api/admin/backup', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error('Backup xatosi');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `isuzugo-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showMsg('success', 'Baza zaxira nusxasi (JSON) yuklab olindi!');
+    } catch (err) {
+      showMsg('error', err.message);
+    }
+  };
+
   const handleSaveSettings = async (e) => {
     e.preventDefault();
     setActionLoading(true);
@@ -581,6 +600,14 @@ export const AdminPanel = () => {
                 {actionLoading ? 'Saqlanmoqda...' : 'Sozlamalarni saqlash'}
               </button>
             </form>
+
+            <div className="mt-6 pt-5 border-t border-slate-100 space-y-2">
+              <p className="text-xs font-bold text-slate-700">Baza zaxira nusxasi (Backup):</p>
+              <button type="button" onClick={handleDownloadBackup}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs shadow-sm cursor-pointer">
+                📥 Barcha ma’lumotlarni yuklab olish (JSON Backup)
+              </button>
+            </div>
           </div>
 
           {/* Admin parolini o'zgartirish */}

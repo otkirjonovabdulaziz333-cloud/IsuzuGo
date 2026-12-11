@@ -523,6 +523,10 @@ app.get('/api/orders', optionalAuth, async (req, res) => {
     if (status && status !== 'all') {
       sql += ` AND o.status = ?`;
       params.push(status);
+      if (status === 'active') {
+        sql += ` AND (o.expires_at IS NULL OR o.expires_at = 0 OR o.expires_at > ?)`;
+        params.push(Date.now());
+      }
     }
     if (from_region) { sql += ` AND o.from_region = ?`; params.push(from_region); }
     if (to_region) { sql += ` AND o.to_region = ?`; params.push(to_region); }
@@ -765,6 +769,12 @@ app.post('/api/orders', authenticate, async (req, res) => {
       return res.status(403).json({ error: 'Faqat brokerlar e\'lon qo\'sha oladi' });
     }
 
+    // Spamga qarshi: 15 daqiqada ko'pi bilan 5 ta yangi e'lon
+    const orderRl = checkRateLimit(`order:${req.user.id}`, 5, 15 * 60 * 1000);
+    if (!orderRl.allowed) {
+      return res.status(429).json({ error: `Juda ko'p e'lon joyladingiz. ${Math.ceil(orderRl.retryAfterSec / 60)} daqiqadan keyin urining.` });
+    }
+
     const from_region = sanitizeText(req.body.from_region, 60);
     const from_district = sanitizeText(req.body.from_district, 60);
     const to_region = sanitizeText(req.body.to_region, 60);
@@ -773,17 +783,34 @@ app.post('/api/orders', authenticate, async (req, res) => {
     const cargo_weight = sanitizeText(req.body.cargo_weight, 40);
     const body_type = sanitizeText(req.body.body_type, 40);
     const price = sanitizeText(req.body.price, 60);
-    const contact_phone = sanitizeText(req.body.contact_phone, 30);
+    const contact_phone = normalizePhone(req.body.contact_phone) || sanitizeText(req.body.contact_phone, 30);
     const notes = sanitizeText(req.body.notes, 500);
 
     if (!from_region || !to_region || !cargo_title || !cargo_weight || !body_type || !price || !contact_phone) {
       return res.status(400).json({ error: 'Barcha majburiy maydonlarni to\'ldiring' });
     }
+    if (!normalizePhone(contact_phone)) {
+      return res.status(400).json({ error: 'Aloqa telefon raqamini to\'liq kiriting: +998 XX XXX XX XX' });
+    }
+
+    // Takroriy spam e'lonni cheklash
+    const dup = await get(
+      `SELECT id FROM orders WHERE broker_id = ? AND status = 'active' AND from_region = ? AND to_region = ? AND LOWER(cargo_title) = ?`,
+      [req.user.id, from_region, to_region, cargo_title.toLowerCase()]
+    );
+    if (dup) {
+      return res.status(400).json({ error: 'Bu yo‘nalish va yuk nomi bilan faol e’loningiz allaqachon mavjud!' });
+    }
+
+    // Amal qilish muddati: 24, 48 yoki 72 soat (sukut bo'yicha 72 soat)
+    const rawTtl = parseInt(req.body.ttl_hours, 10);
+    const ttlHours = [24, 48, 72].includes(rawTtl) ? rawTtl : 72;
+    const expiresAt = Date.now() + ttlHours * 3600 * 1000;
 
     const result = await run(
-      `INSERT INTO orders (broker_id, broker_name, from_region, from_district, to_region, to_district, cargo_title, cargo_weight, body_type, price, contact_phone, notes, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
-      [req.user.id, req.user.full_name, from_region, from_district, to_region, to_district, cargo_title, cargo_weight, body_type, price, contact_phone, notes]
+      `INSERT INTO orders (broker_id, broker_name, from_region, from_district, to_region, to_district, cargo_title, cargo_weight, body_type, price, contact_phone, notes, status, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+      [req.user.id, req.user.full_name, from_region, from_district, to_region, to_district, cargo_title, cargo_weight, body_type, price, contact_phone, notes, expiresAt]
     );
 
     res.json({ success: true, id: result.id });
@@ -1445,8 +1472,32 @@ app.put('/api/admin/change-password', authenticate, requireAdmin, async (req, re
   }
 });
 
-app.get('/api/health', (req, res) => {
-  res.json({ ok: true, status: 'alive', time: new Date().toISOString() });
+// Admin: 1-bosishda to'liq baza zaxira nusxasi (JSON Backup)
+app.get('/api/admin/backup', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const [users, orders, reviews, reports, settings] = await Promise.all([
+      query('SELECT id, full_name, phone, email, role, is_verified, is_blocked, truck_model, truck_plate, truck_capacity, doc_status, doc_info, rating_avg, rating_count, created_at FROM users'),
+      query('SELECT * FROM orders'),
+      query('SELECT * FROM reviews'),
+      query('SELECT * FROM reports'),
+      query("SELECT key, value FROM settings WHERE key != 'admin_password_hash'"),
+    ]);
+    const payload = { exported_at: new Date().toISOString(), users, orders, reviews, reports, settings };
+    res.setHeader('Content-Disposition', `attachment; filename="isuzugo-backup-${new Date().toISOString().slice(0, 10)}.json"`);
+    res.json(payload);
+  } catch (err) {
+    console.error('backup error:', err);
+    res.status(500).json({ error: 'Backup yaratishda xato' });
+  }
+});
+
+app.get('/api/health', async (req, res) => {
+  try {
+    await get('SELECT 1 as ok');
+    res.json({ ok: true, status: 'alive', db: 'connected', time: new Date().toISOString() });
+  } catch (err) {
+    res.status(500).json({ ok: false, status: 'db_error', error: err.message });
+  }
 });
 
 // ============================================================
@@ -1460,13 +1511,38 @@ if (fs.existsSync(clientDist)) {
   });
 }
 
+// Muddati tugagan e'lonlarni yopish + eski OTP larni tozalash (disk/baza to'lmasligi uchun)
+const runMaintenance = async () => {
+  try {
+    const now = Date.now();
+    await run("UPDATE orders SET status = 'closed' WHERE status = 'active' AND expires_at > 0 AND expires_at < ?", [now]);
+    await run('DELETE FROM otp_codes WHERE expires_at < ?', [now - 24 * 3600 * 1000]);
+  } catch (e) {
+    console.error('[MAINTENANCE]', e.message);
+  }
+};
+
+// Kutilmagan webhook/promise xatolari serverni yiqitmasligi uchun
+process.on('unhandledRejection', (err) => {
+  console.error('[UNHANDLED REJECTION]', err?.message || err);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[UNCAUGHT EXCEPTION]', err?.message || err);
+});
+
 const start = async () => {
   await initDB();
+  await runMaintenance();
+  setInterval(runMaintenance, 30 * 60 * 1000).unref();
   startTelegramPolling();
-  app.listen(PORT, () => {
+
+  const server = app.listen(PORT, () => {
     console.log(`\n🚛 IsuzuGo server: http://localhost:${PORT}`);
     console.log(`🔐 Admin paroli: .env → ADMIN_SECRET\n`);
   });
+  // Nginx / Load-balancer 502 Bad Gateway oldini olish uchun
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
 };
 
 start();
