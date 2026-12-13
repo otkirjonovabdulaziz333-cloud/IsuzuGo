@@ -462,7 +462,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                 </div>
                 <p className="text-[11px] text-slate-400 text-center mt-2">
                   {channel === 'telegram'
-                    ? 'Telegram botga kirib START bosing va kelgan kodni yozing'
+                    ? 'Telegram botda START bosing va «📱 Telefon raqamimni tasdiqlash» tugmasini bosing — kod keladi'
                     : `${email} pochtaga yuborildi (Spam papkasini ham tekshiring)`}
                 </p>
               </div>

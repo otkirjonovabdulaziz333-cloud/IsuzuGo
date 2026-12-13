@@ -356,8 +356,12 @@ app.post('/api/auth/verify-otp', async (req, res) => {
     let user = await get('SELECT * FROM users WHERE phone = ?', [cleanPhone]);
 
     if (!user) {
-      if (otpRecord.email) {
-        const existingEmail = await get('SELECT * FROM users WHERE LOWER(email) = ?', [otpRecord.email.toLowerCase()]);
+      const isTgOtp = typeof otpRecord.email === 'string' && otpRecord.email.startsWith('tg:');
+      const tgChatId = isTgOtp ? otpRecord.email.slice(3) : '';
+      const realEmail = isTgOtp ? '' : (otpRecord.email || '');
+
+      if (realEmail) {
+        const existingEmail = await get('SELECT * FROM users WHERE LOWER(email) = ?', [realEmail.toLowerCase()]);
         if (existingEmail) {
           return res.status(400).json({
             error: 'Bu Gmail manzil allaqachon boshqa hisobga ulangan!',
@@ -367,8 +371,8 @@ app.post('/api/auth/verify-otp', async (req, res) => {
       const safeRole = otpRecord.role === 'broker' ? 'broker' : 'carrier';
       try {
         const result = await run(
-          'INSERT INTO users (full_name, phone, email, role, is_verified) VALUES (?, ?, ?, ?, ?)',
-          [otpRecord.full_name, cleanPhone, otpRecord.email || '', safeRole, 1]
+          'INSERT INTO users (full_name, phone, email, role, is_verified, telegram_chat_id) VALUES (?, ?, ?, ?, ?, ?)',
+          [otpRecord.full_name, cleanPhone, realEmail, safeRole, 1, tgChatId]
         );
         user = await get('SELECT * FROM users WHERE id = ?', [result.id]);
       } catch {
