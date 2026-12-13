@@ -1,4 +1,4 @@
-// telegram.js — Telegram Bot orqali xavfsiz OTP yuborish (haqiqiy telefon raqam tekshiruvi bilan)
+// telegram.js — Telegram Bot orqali 100% xavfsiz OTP (HAR DOIM haqiqiy kontakt raqami tekshiriladi!)
 require('dotenv').config();
 const { get, run } = require('./db');
 
@@ -58,7 +58,7 @@ const deliverOtpToChat = async (chatId, cleanPhone) => {
   } else {
     await sendTelegramMessage(
       chatId,
-      `🚛 <b>IsuzuGo</b> botiga xush kelibsiz!\n\nSaytda telefon raqamingizni kiritib "Tasdiqlash kodini olish" tugmasini bosing, shunda kod shu yerga keladi.`,
+      `✅ Raqamingiz tasdiqlandi: <code>${cleanPhone}</code>\n\nEndi saytda shu raqamni kiritib "Tasdiqlash kodini olish" tugmasini bosing — kod shu yerga keladi.`,
       { reply_markup: { remove_keyboard: true } }
     );
   }
@@ -71,7 +71,7 @@ const startTelegramPolling = () => {
     return;
   }
 
-  console.log(`🤖 Telegram OTP Bot faol: @${BOT_USERNAME}`);
+  console.log(`🤖 Telegram OTP Bot faol (Qat'iy kontakt tekshiruvi): @${BOT_USERNAME}`);
 
   const poll = async () => {
     try {
@@ -90,12 +90,12 @@ const startTelegramPolling = () => {
           const chatId = String(msg.chat.id);
           const fromUserId = msg.from?.id;
 
-          // 1) Foydalanuvchi "Telefon raqamimni tasdiqlash" tugmasi orqali kontakt yuborganda:
+          // 1) Foydalanuvchi haqiqiy Telegram kontaktini yuborganda
           if (msg.contact) {
             if (!msg.contact.user_id || msg.contact.user_id !== fromUserId) {
               await sendTelegramMessage(
                 chatId,
-                `❌ Faqat o‘zingizning Telegram kontaktingizni yuboring! Boshqa odamning kontaktini yuborish mumkin emas.`
+                `❌ Faqat o‘zingizning Telegram kontaktingizni yuboring! Boshqa odamning kontaktini yuborish taqiqlangan.`
               );
               continue;
             }
@@ -104,22 +104,32 @@ const startTelegramPolling = () => {
             const pending = pendingTgAuth.get(chatId);
             const expectedPhone = pending && pending.expiresAt > Date.now() ? pending.phone : null;
 
-            if (expectedPhone && contactPhone !== expectedPhone) {
+            if (!expectedPhone) {
               await sendTelegramMessage(
                 chatId,
-                `❌ <b>Raqam mos kelmadi!</b>\n\nSaytda siz <code>${expectedPhone}</code> raqamini kiritgansiz, lekin Telegram hisobingiz <code>${contactPhone}</code> raqamiga ochilgan.\n\nIltimos, saytda o‘zingizning haqiqiy Telegram raqamingizni kiriting!`,
+                `⚠️ Avval saytdagi <b>"Telegram botdan kodni olish (START)"</b> tugmasini bosib kiring.`,
                 { reply_markup: { remove_keyboard: true } }
               );
-              pendingTgAuth.delete(chatId);
               continue;
             }
 
-            // Bitta Telegram akkaunt bilan 2 ta boshqa telefon raqamiga ulanib ketishining oldini olish
+            if (contactPhone !== expectedPhone) {
+              pendingTgAuth.delete(chatId);
+              await sendTelegramMessage(
+                chatId,
+                `❌ <b>Raqam mos kelmadi!</b>\n\nSaytda kiritgan raqamingiz: <code>${expectedPhone}</code>\nTelegram raqamingiz: <code>${contactPhone}</code>\n\nSaytga qaytib, aynan o‘zingizning Telegram raqamingizni (<code>${contactPhone}</code>) kiriting!`,
+                { reply_markup: { remove_keyboard: true } }
+              );
+              continue;
+            }
+
+            // Bitta Telegram hisobi boshqa telefon raqamiga ulangan bo'lsa bloklash
             const boundOther = await get(
               'SELECT phone FROM users WHERE telegram_chat_id = ? AND phone != ?',
               [chatId, contactPhone]
             );
             if (boundOther) {
+              pendingTgAuth.delete(chatId);
               await sendTelegramMessage(
                 chatId,
                 `❌ Bu Telegram hisobi allaqachon <code>${boundOther.phone}</code> raqamiga ulangan!`,
@@ -128,7 +138,7 @@ const startTelegramPolling = () => {
               continue;
             }
 
-            // Raqam tasdiqlandi! Bazada saqlaymiz (yoki yangi ro'yxatdan o'tishda verify-otp bog'laydi)
+            // 100% tasdiqlandi!
             await run('UPDATE users SET telegram_chat_id = ? WHERE phone = ?', [chatId, contactPhone]).catch(() => {});
             await run('UPDATE otp_codes SET email = ? WHERE phone = ? AND is_used = 0', [`tg:${chatId}`, contactPhone]).catch(() => {});
             pendingTgAuth.delete(chatId);
@@ -141,41 +151,31 @@ const startTelegramPolling = () => {
           const text = msg.text.trim();
 
           // 2) Deep link: /start otp_998901234567
+          // HAR DOIM haqiqiy kontakt tugmasi orqali tekshiramiz — eski/soxta chatId ga hech qachon ishonmaymiz!
           const match = text.match(/^\/start\s+otp_(\d{9,15})$/);
           if (match) {
             const requestedPhone = `+${match[1]}`;
+            pendingTgAuth.set(chatId, {
+              phone: requestedPhone,
+              expiresAt: Date.now() + 5 * 60 * 1000,
+            });
 
-            // Agar bu Telegram chatId avval aynan shu raqam bilan tasdiqlangan bo'lsa, darhol kod beramiz
-            const verifiedUser = await get(
-              'SELECT * FROM users WHERE phone = ? AND telegram_chat_id = ?',
-              [requestedPhone, chatId]
+            await sendTelegramMessage(
+              chatId,
+              `🔐 <b>Xavfsizlik tekshiruvi</b>\n\nSaytda kiritilgan raqam: <code>${requestedPhone}</code>\n\nBu raqam sizning Telegramingizga tegishli ekanini tasdiqlash uchun pastdagi <b>"📱 Telefon raqamimni tasdiqlash"</b> tugmasini bosing:`,
+              {
+                reply_markup: {
+                  keyboard: [[{ text: '📱 Telefon raqamimni tasdiqlash', request_contact: true }]],
+                  resize_keyboard: true,
+                  one_time_keyboard: true,
+                },
+              }
             );
-
-            if (verifiedUser) {
-              await deliverOtpToChat(chatId, requestedPhone);
-            } else {
-              // Aks holda — Telegram kontaktni majburiy so'raymiz (boshqa odam raqamiga kod bermaymiz!)
-              pendingTgAuth.set(chatId, {
-                phone: requestedPhone,
-                expiresAt: Date.now() + 5 * 60 * 1000,
-              });
-
-              await sendTelegramMessage(
-                chatId,
-                `🔐 <b>Xavfsizlik tekshiruvi</b>\n\nSaytda kiritilgan raqam: <code>${requestedPhone}</code>\n\nBu raqam sizning Telegramingizga tegishli ekanini tasdiqlash uchun pastdagi <b>"📱 Telefon raqamimni tasdiqlash"</b> tugmasini bosing:`,
-                {
-                  reply_markup: {
-                    keyboard: [[{ text: '📱 Telefon raqamimni tasdiqlash', request_contact: true }]],
-                    resize_keyboard: true,
-                    one_time_keyboard: true,
-                  },
-                }
-              );
-            }
           } else if (text === '/start') {
             await sendTelegramMessage(
               chatId,
-              `🚛 <b>IsuzuGo</b> rasmiy boti.\nSaytdan kirishda "Telegram orqali kod olish" tugmasini bosing.`
+              `🚛 <b>IsuzuGo</b> rasmiy boti.\nSaytdan kirishda "Telegram botdan kodni olish (START)" tugmasini bosing.`,
+              { reply_markup: { remove_keyboard: true } }
             );
           }
         }

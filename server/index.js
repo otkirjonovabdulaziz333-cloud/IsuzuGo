@@ -290,21 +290,12 @@ app.post('/api/auth/send-otp', async (req, res) => {
     if (useTelegram) {
       const phoneDigits = cleanPhone.replace('+', '');
       const botUrl = `https://t.me/${BOT_USERNAME}?start=otp_${phoneDigits}`;
-      let sentDirect = false;
-      if (existingUser?.telegram_chat_id) {
-        sentDirect = await sendTelegramMessage(
-          existingUser.telegram_chat_id,
-          `🚛 <b>IsuzuGo</b> kirish kodingiz:\n\n🔐 <code>${code}</code>\n\n⏳ Kod 5 daqiqa amal qiladi.`
-        );
-      }
       return res.json({
         success: true,
         channel: 'telegram',
-        sent_direct: sentDirect,
+        sent_direct: false,
         telegram_bot_url: botUrl,
-        message: sentDirect
-          ? 'Tasdiqlash kodi Telegramingizga yuborildi!'
-          : 'Telegram botni ochib START tugmasini bosing — kod darhol keladi!',
+        message: 'Telegram botni oching, START bosing va «📱 Telefon raqamimni tasdiqlash» tugmasini bosing!',
       });
     }
 
@@ -349,6 +340,13 @@ app.post('/api/auth/verify-otp', async (req, res) => {
 
     if (!otpRecord) {
       return res.status(400).json({ error: 'Kod noto\'g\'ri yoki muddati tugagan.' });
+    }
+
+    // Agar OTP uchun na Gmail, na tasdiqlangan Telegram kontakt (tg:...) bo'lsa — ruxsat bermaymiz!
+    if (!otpRecord.email) {
+      return res.status(400).json({
+        error: 'Avval Telegram botda «📱 Telefon raqamimni tasdiqlash» tugmasini bosib haqiqiy raqamingizni tasdiqlang!',
+      });
     }
 
     await run('UPDATE otp_codes SET is_used = 1 WHERE id = ?', [otpRecord.id]);
