@@ -323,7 +323,7 @@ app.post('/api/auth/send-otp', async (req, res) => {
 
 app.post('/api/auth/verify-otp', async (req, res) => {
   try {
-    const { phone, code } = req.body;
+    const { phone, code, remember_me = true } = req.body;
     const cleanPhone = normalizePhone(phone);
     const cleanCode = typeof code === 'string' ? code.trim() : '';
 
@@ -393,7 +393,11 @@ app.post('/api/auth/verify-otp', async (req, res) => {
     rateBuckets.delete(`verify:${cleanPhone}`);
     updateOnlineSession(user.id);
 
-    const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '30d' });
+    const token = jwt.sign(
+      { id: user.id, role: user.role },
+      JWT_SECRET,
+      { expiresIn: remember_me ? '30d' : '12h' }
+    );
 
     res.json({
       success: true,

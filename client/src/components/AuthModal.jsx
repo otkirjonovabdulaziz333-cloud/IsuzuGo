@@ -24,6 +24,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
   // OTP
   const [otpCode, setOtpCode] = useState('');
   const [telegramBotUrl, setTelegramBotUrl] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -116,13 +117,13 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
       const res = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, code: otpCode }),
+        body: JSON.stringify({ phone, code: otpCode, remember_me: rememberMe }),
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Kod noto‘g‘ri');
 
-      login(data.token, data.user);
+      login(data.token, data.user, rememberMe);
       onClose();
     } catch (err) {
       setError(err.message);
@@ -466,6 +467,18 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                     : `${email} pochtaga yuborildi (Spam papkasini ham tekshiring)`}
                 </p>
               </div>
+
+              <label className="flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="w-4 h-4 accent-blue-600 rounded cursor-pointer"
+                />
+                <span className="text-xs font-semibold text-slate-700">
+                  Meni 1 oy (30 kun) eslab qolish — qayta kod kiritmaslik uchun
+                </span>
+              </label>
 
               <button
                 type="submit"

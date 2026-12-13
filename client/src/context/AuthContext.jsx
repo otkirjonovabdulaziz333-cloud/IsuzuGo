@@ -2,12 +2,21 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 
 const AuthContext = createContext(null);
 
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('isuzugo_user');
+const getStoredToken = () =>
+  localStorage.getItem('isuzugo_token') || sessionStorage.getItem('isuzugo_token') || null;
+
+const getStoredUser = () => {
+  const saved = localStorage.getItem('isuzugo_user') || sessionStorage.getItem('isuzugo_user');
+  try {
     return saved ? JSON.parse(saved) : null;
-  });
-  const [token, setToken] = useState(() => localStorage.getItem('isuzugo_token') || null);
+  } catch {
+    return null;
+  }
+};
+
+export const AuthProvider = ({ children }) => {
+  const [user, setUser] = useState(getStoredUser);
+  const [token, setToken] = useState(getStoredToken);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -21,7 +30,8 @@ export const AuthProvider = ({ children }) => {
         })
         .then(data => {
           setUser(data);
-          localStorage.setItem('isuzugo_user', JSON.stringify(data));
+          const storage = localStorage.getItem('isuzugo_token') ? localStorage : sessionStorage;
+          storage.setItem('isuzugo_user', JSON.stringify(data));
         })
         .catch(() => logout())
         .finally(() => setLoading(false));
@@ -30,11 +40,17 @@ export const AuthProvider = ({ children }) => {
     }
   }, [token]);
 
-  const login = (newToken, newUser) => {
+  const login = (newToken, newUser, rememberMe = true) => {
     setToken(newToken);
     setUser(newUser);
-    localStorage.setItem('isuzugo_token', newToken);
-    localStorage.setItem('isuzugo_user', JSON.stringify(newUser));
+    localStorage.removeItem('isuzugo_token');
+    localStorage.removeItem('isuzugo_user');
+    sessionStorage.removeItem('isuzugo_token');
+    sessionStorage.removeItem('isuzugo_user');
+
+    const storage = rememberMe ? localStorage : sessionStorage;
+    storage.setItem('isuzugo_token', newToken);
+    storage.setItem('isuzugo_user', JSON.stringify(newUser));
   };
 
   const logout = () => {
@@ -42,11 +58,14 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
     localStorage.removeItem('isuzugo_token');
     localStorage.removeItem('isuzugo_user');
+    sessionStorage.removeItem('isuzugo_token');
+    sessionStorage.removeItem('isuzugo_user');
   };
 
   const setUserData = (newUser) => {
     setUser(newUser);
-    localStorage.setItem('isuzugo_user', JSON.stringify(newUser));
+    const storage = localStorage.getItem('isuzugo_token') ? localStorage : sessionStorage;
+    storage.setItem('isuzugo_user', JSON.stringify(newUser));
   };
 
   return (
