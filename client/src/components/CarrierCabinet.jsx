@@ -4,10 +4,11 @@ import { useLang } from '../context/LanguageContext';
 import { REGIONS_DATA, BODY_TYPES_FILTER } from '../data/regions';
 import { UserTrustModal, SvetoforBadge } from './UserTrustModal';
 import { MarketRatesCard } from './MarketRatesCard';
+import { AgreementModal } from './AgreementModal';
 import {
   Truck, Phone, PhoneCall, Filter, RotateCcw, Calendar,
   CheckCircle2, AlertTriangle, Search, Eye, Loader2, Send,
-  Star, ShieldCheck, Flag, X, MessageCircle, Bookmark, StickyNote
+  Star, ShieldCheck, Flag, X, MessageCircle, Bookmark, StickyNote, FileText
 } from 'lucide-react';
 
 export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
@@ -46,6 +47,7 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
   // Private note modal
   const [noteTarget, setNoteTarget] = useState(null); // { order_id, title, note }
   const [noteText, setNoteText] = useState('');
+  const [agreementOrderId, setAgreementOrderId] = useState(null);
 
   const [toastMsg, setToastMsg] = useState(null);
   const regionNames = Object.keys(REGIONS_DATA);
@@ -396,13 +398,21 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
                   <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-xs">
                     <div>
                       <span className="text-slate-400 block font-medium">{t('weight')}</span>
-                      <span className="font-bold text-slate-700">{ord.cargo_weight}</span>
+                      <span className="font-bold text-slate-700">
+                        {ord.cargo_weight}{ord.cargo_volume ? ` / ${ord.cargo_volume}` : ''}
+                      </span>
                     </div>
                     <div>
                       <span className="text-slate-400 block font-medium">{t('price')}</span>
                       <span className="font-extrabold text-emerald-600 text-sm">{ord.price}</span>
                     </div>
                   </div>
+                  {(ord.payment_terms || ord.loading_date) && (
+                    <div className="text-[11px] text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-100 space-y-0.5">
+                      {ord.payment_terms && <div>💳 {ord.payment_terms}</div>}
+                      {ord.loading_date && <div>📅 Yuklash: {ord.loading_date}</div>}
+                    </div>
+                  )}
 
                   {/* Broker info + Svetofor + Trust badge + Rating (bosib sharhlarni ko'rish) */}
                   <div className="pt-1 space-y-1.5">
@@ -546,19 +556,27 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
                     </button>
                   </div>
 
-                  {/* Rate & Report for assigned/completed orders */}
+                  {/* Rate, Agreement & Report for assigned/completed orders */}
                   {activeTab === 'my_bids' && ord.bid_status === 'accepted' && (
-                    <div className="flex gap-2 pt-1">
-                      {!ord.my_review_count && (
-                        <button onClick={() => { setReviewOrder(ord); setRatingVal(5); }}
-                          className="flex-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1 cursor-pointer">
-                          <Star className="w-3.5 h-3.5" /> {t('rateOrder')}
-                        </button>
-                      )}
-                      <button onClick={() => setReportTarget({ id: ord.broker_id, name: ord.broker_name })}
-                        className="px-3 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1 cursor-pointer">
-                        <Flag className="w-3.5 h-3.5" />
+                    <div className="space-y-2 pt-1">
+                      <button
+                        onClick={() => setAgreementOrderId(ord.id)}
+                        className="w-full bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5" /> Kelishuv qaydnomasi & Nizo
                       </button>
+                      <div className="flex gap-2">
+                        {!ord.my_review_count && (
+                          <button onClick={() => { setReviewOrder(ord); setRatingVal(5); }}
+                            className="flex-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1 cursor-pointer">
+                            <Star className="w-3.5 h-3.5" /> {t('rateOrder')}
+                          </button>
+                        )}
+                        <button onClick={() => setReportTarget({ id: ord.broker_id, name: ord.broker_name })}
+                          className="px-3 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1 cursor-pointer">
+                          <Flag className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -645,6 +663,11 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
           </div>
         </div>
       )}
+      <AgreementModal
+        orderId={agreementOrderId}
+        onClose={() => setAgreementOrderId(null)}
+      />
+
       <UserTrustModal
         userId={trustUserId}
         onClose={() => setTrustUserId(null)}

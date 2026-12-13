@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import {
   ShieldCheck, Users, Settings, RotateCw, CheckCircle2, XCircle,
   TrendingUp, Truck, Briefcase, Activity, Trash2, UserX, UserCheck, Package, Lock, Eye, EyeOff,
-  FileCheck, Flag
+  FileCheck, Flag, Scale
 } from 'lucide-react';
 
 export const AdminPanel = () => {
@@ -14,6 +14,7 @@ export const AdminPanel = () => {
   const [users, setUsers] = useState([]);
   const [orders, setOrders] = useState([]);
   const [reports, setReports] = useState([]);
+  const [disputes, setDisputes] = useState([]);
   const [settings, setSettings] = useState({ support_phone: '' });
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
@@ -76,11 +77,22 @@ export const AdminPanel = () => {
     finally { setLoading(false); }
   };
 
+  const loadDisputes = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/admin/disputes', { headers: { Authorization: `Bearer ${token}` } });
+      const data = await res.json();
+      setDisputes(Array.isArray(data) ? data : []);
+    } catch (e) { console.error(e); }
+    finally { setLoading(false); }
+  };
+
   useEffect(() => {
     loadStats();
     if (activeTab === 'users' || activeTab === 'verifications') loadUsers();
     else if (activeTab === 'orders') loadOrders();
     else if (activeTab === 'reports') loadReports();
+    else if (activeTab === 'disputes') loadDisputes();
     else if (activeTab === 'settings') loadSettings();
   }, [activeTab, token]);
 
@@ -144,6 +156,18 @@ export const AdminPanel = () => {
       }
     } catch (e) { showMsg('error', 'Xatolik'); }
     finally { setActionLoading(false); }
+  };
+
+  const handleResolveDispute = async (id, status) => {
+    const note = prompt('Arbitraj qarori / izoh (ixtiyoriy):') || '';
+    try {
+      const res = await fetch(`/api/admin/disputes/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ status, resolution_note: note }),
+      });
+      if (res.ok) { showMsg('success', 'Nizo holati yangilandi'); loadDisputes(); }
+    } catch { showMsg('error', 'Xatolik'); }
   };
 
   const handleResolveReport = async (reportId) => {
@@ -270,6 +294,7 @@ export const AdminPanel = () => {
           { key: 'users', label: 'Foydalanuvchilar', icon: Users },
           { key: 'verifications', label: `Verifikatsiya (${stats?.pending_docs || 0})`, icon: FileCheck },
           { key: 'reports', label: `Shikoyatlar (${stats?.open_reports || 0})`, icon: Flag },
+          { key: 'disputes', label: 'Nizolar / Arbitraj', icon: Scale },
           { key: 'orders', label: 'E\'lonlar', icon: Package },
           { key: 'settings', label: 'Sozlamalar', icon: Settings },
         ].map(tab => (
@@ -570,6 +595,52 @@ export const AdminPanel = () => {
                         Yopish
                       </button>
                     )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* DISPUTES / ARBITRATION TAB */}
+      {activeTab === 'disputes' && (
+        <div className="space-y-4">
+          <h3 className="text-sm font-bold text-slate-800">Nizolar va Arbitraj ({disputes.length})</h3>
+          {disputes.length === 0 ? (
+            <div className="bg-white rounded-2xl p-8 text-center border border-slate-200 text-xs text-slate-500">
+              Hozircha ochilgan nizolar yo‘q
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {disputes.map(d => (
+                <div key={d.id} className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-mono font-bold text-blue-700 mr-2">{d.agreement_code}</span>
+                      <b>{d.opened_by_name}</b> → <b className="text-red-700">{d.against_user_name}</b>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      d.status === 'resolved' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
+                    }`}>
+                      {d.status} ({d.category})
+                    </span>
+                  </div>
+                  <p className="text-slate-700 bg-slate-50 p-2.5 rounded-xl border border-slate-100">{d.description}</p>
+                  {d.resolution_note && (
+                    <p className="text-emerald-800 bg-emerald-50 p-2 rounded-lg"><b>Qaror:</b> {d.resolution_note}</p>
+                  )}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {d.status !== 'resolved' && (
+                      <button onClick={() => handleResolveDispute(d.id, 'resolved')}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
+                        ✓ Hal qilindi (Yopish)
+                      </button>
+                    )}
+                    <button onClick={() => handleBlockUser(d.against_user_id, false)}
+                      className="px-3 py-1.5 rounded-xl bg-red-600 text-white font-bold cursor-pointer">
+                      Bloklash
+                    </button>
                   </div>
                 </div>
               ))}

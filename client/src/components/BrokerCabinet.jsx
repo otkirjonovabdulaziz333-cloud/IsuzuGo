@@ -3,11 +3,12 @@ import { useAuth } from '../context/AuthContext';
 import { REGIONS_DATA, BODY_TYPES } from '../data/regions';
 import { UserTrustModal, SvetoforBadge } from './UserTrustModal';
 import { MarketRatesCard } from './MarketRatesCard';
+import { AgreementModal } from './AgreementModal';
 import { 
   PlusCircle, ListOrdered, Globe2, Truck, MapPin, 
   CheckCircle, XCircle, Trash2, Calendar, Phone, 
   RotateCw, CheckCircle2, AlertCircle, EyeOff,
-  Users, Star, ShieldCheck, X, Flag, PhoneCall, MessageCircle, StickyNote
+  Users, Star, ShieldCheck, X, Flag, PhoneCall, MessageCircle, StickyNote, FileText
 } from 'lucide-react';
 
 export const BrokerCabinet = ({ onOpenChat }) => {
@@ -22,11 +23,15 @@ export const BrokerCabinet = ({ onOpenChat }) => {
   const [toDistrict, setToDistrict] = useState('');
   const [cargoTitle, setCargoTitle] = useState('');
   const [cargoWeight, setCargoWeight] = useState('');
+  const [cargoVolume, setCargoVolume] = useState('');
   const [bodyType, setBodyType] = useState('Tentli');
   const [price, setPrice] = useState('');
+  const [paymentTerms, setPaymentTerms] = useState('Naqd / Karta (yetkazilganda)');
+  const [loadingDate, setLoadingDate] = useState('');
   const [contactPhone, setContactPhone] = useState(user?.phone || '+998 ');
   const [notes, setNotes] = useState('');
   const [ttlHours, setTtlHours] = useState(72);
+  const [agreementOrderId, setAgreementOrderId] = useState(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [formMsg, setFormMsg] = useState(null);
@@ -205,8 +210,11 @@ export const BrokerCabinet = ({ onOpenChat }) => {
           to_district: toDistrict,
           cargo_title: cargoTitle,
           cargo_weight: cargoWeight,
+          cargo_volume: cargoVolume,
           body_type: bodyType,
           price: price || 'Kelishiladi',
+          payment_terms: paymentTerms,
+          loading_date: loadingDate,
           contact_phone: contactPhone || user.phone,
           notes,
           ttl_hours: ttlHours,
@@ -416,8 +424,8 @@ export const BrokerCabinet = ({ onOpenChat }) => {
               </div>
             </div>
 
-            {/* Cargo description & weight */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* Cargo description, weight & volume */}
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Yuk haqida ma’lumot *:
@@ -444,6 +452,39 @@ export const BrokerCabinet = ({ onOpenChat }) => {
                   placeholder="Masalan: 5t, 3.5t"
                   className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Hajmi / O‘lchami:
+                </label>
+                <input
+                  type="text"
+                  value={cargoVolume}
+                  onChange={(e) => setCargoVolume(e.target.value)}
+                  placeholder="Masalan: 18 m³ / 4.2m"
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            {/* Payment terms & Loading date */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">To‘lov sharti:</label>
+                <select value={paymentTerms} onChange={e => setPaymentTerms(e.target.value)}
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm bg-white font-medium">
+                  <option value="Naqd / Karta (yetkazilganda)">Naqd / Karta (yetkazilganda)</option>
+                  <option value="Oldindan 50% + qolgani yetkazilganda">Oldindan 50% + qolgani yetkazilganda</option>
+                  <option value="Perechisleniye (shartnoma bilan)">Perechisleniye (shartnoma bilan)</option>
+                  <option value="Kelishilgan holda">Kelishilgan holda</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Yuklash sanasi / vaqti:</label>
+                <input type="text" value={loadingDate} onChange={e => setLoadingDate(e.target.value)}
+                  placeholder="Masalan: Bugun soat 15:00 da"
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm" />
               </div>
             </div>
 
@@ -646,6 +687,16 @@ export const BrokerCabinet = ({ onOpenChat }) => {
                         <span>Haydovchi takliflari ({ord.bids_count || 0})</span>
                       </button>
 
+                      {(ord.status === 'assigned' || ord.status === 'completed') && (
+                        <button
+                          onClick={() => setAgreementOrderId(ord.id)}
+                          className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>Kelishuv qaydnomasi ({ord.agreement_code || `#${ord.id}`})</span>
+                        </button>
+                      )}
+
                       {ord.status === 'assigned' && (
                         <button
                           onClick={() => handleCompleteOrder(ord.id)}
@@ -804,8 +855,15 @@ export const BrokerCabinet = ({ onOpenChat }) => {
                     </div>
 
                     {(b.truck_model || b.truck_plate || b.truck_capacity) && (
-                      <div className="text-[11px] bg-white px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700">
-                        🚛 {b.truck_model || 'Yuk mashinasi'} · <b>{b.truck_plate || 'Raqam yo‘q'}</b> · {b.truck_capacity || ''}
+                      <div className="text-[11px] bg-white px-3 py-2 rounded-xl border border-slate-200 text-slate-700 space-y-0.5">
+                        <div>
+                          🚛 {b.truck_model || 'Yuk mashinasi'} · <b className="font-mono">{b.truck_plate || 'Raqam yo‘q'}</b> · {b.truck_capacity || ''}
+                          {b.truck_dimensions ? ` (${b.truck_dimensions})` : ''}
+                        </div>
+                        <div className="text-[10px] font-bold text-emerald-700">
+                          {b.ownership_type === 'intermediary' ? '🤝 Vositachi / Ekspeditor' : '✓ Haqiqiy tashuvchi (O‘z mashinasi)'}
+                          {b.insurance_info ? ` · 🛡️ ${b.insurance_info}` : ''}
+                        </div>
                       </div>
                     )}
 
@@ -925,6 +983,11 @@ export const BrokerCabinet = ({ onOpenChat }) => {
           </div>
         </div>
       )}
+      <AgreementModal
+        orderId={agreementOrderId}
+        onClose={() => setAgreementOrderId(null)}
+      />
+
       <UserTrustModal
         userId={trustUserId}
         onClose={() => setTrustUserId(null)}

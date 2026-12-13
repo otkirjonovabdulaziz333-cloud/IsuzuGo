@@ -116,9 +116,13 @@ const formatUserPublic = (u) => ({
   phone: u.phone,
   email: u.email || '',
   role: u.role,
+  ownership_type: u.ownership_type || 'owner',
   truck_model: u.truck_model || '',
   truck_plate: u.truck_plate || '',
   truck_capacity: u.truck_capacity || '',
+  truck_dimensions: u.truck_dimensions || '',
+  insurance_info: u.insurance_info || '',
+  license_info: u.license_info || '',
   doc_status: u.doc_status || 'none',
   doc_info: u.doc_info || '',
   rating_avg: Number(u.rating_avg || 0),
@@ -465,9 +469,13 @@ app.get('/api/auth/me', authenticate, async (req, res) => {
 app.put('/api/profile', authenticate, async (req, res) => {
   try {
     const full_name = sanitizeText(req.body.full_name, 80) || req.user.full_name;
+    const ownership_type = req.body.ownership_type === 'intermediary' ? 'intermediary' : 'owner';
     const truck_model = sanitizeText(req.body.truck_model, 60);
     const truck_plate = sanitizeText(req.body.truck_plate, 25).toUpperCase();
     const truck_capacity = sanitizeText(req.body.truck_capacity, 30);
+    const truck_dimensions = sanitizeText(req.body.truck_dimensions, 60);
+    const insurance_info = sanitizeText(req.body.insurance_info, 120);
+    const license_info = sanitizeText(req.body.license_info, 120);
     const doc_info = sanitizeText(req.body.doc_info, 120);
     const doc_image = typeof req.body.doc_image === 'string' && req.body.doc_image.startsWith('data:image/')
       ? req.body.doc_image.slice(0, 2_500_000)
@@ -479,8 +487,8 @@ app.put('/api/profile', authenticate, async (req, res) => {
     }
 
     await run(
-      `UPDATE users SET full_name = ?, truck_model = ?, truck_plate = ?, truck_capacity = ?, doc_info = ?, doc_image = ?, doc_status = ? WHERE id = ?`,
-      [full_name, truck_model, truck_plate, truck_capacity, doc_info, doc_image, doc_status, req.user.id]
+      `UPDATE users SET full_name = ?, ownership_type = ?, truck_model = ?, truck_plate = ?, truck_capacity = ?, truck_dimensions = ?, insurance_info = ?, license_info = ?, doc_info = ?, doc_image = ?, doc_status = ? WHERE id = ?`,
+      [full_name, ownership_type, truck_model, truck_plate, truck_capacity, truck_dimensions, insurance_info, license_info, doc_info, doc_image, doc_status, req.user.id]
     );
 
     const updated = await get('SELECT * FROM users WHERE id = ?', [req.user.id]);
@@ -685,7 +693,7 @@ app.get('/api/orders/:id/bids', authenticate, async (req, res) => {
     }
 
     const bids = await query(
-      `SELECT b.*, u.truck_model, u.truck_plate, u.truck_capacity, u.doc_status, u.rating_avg, u.rating_count, u.is_blocked,
+      `SELECT b.*, u.ownership_type, u.truck_model, u.truck_plate, u.truck_capacity, u.truck_dimensions, u.insurance_info, u.license_info, u.doc_status, u.rating_avg, u.rating_count, u.is_blocked,
               (SELECT COUNT(*) FROM reports r WHERE r.target_user_id = b.carrier_id AND r.status = 'open') as open_reports
        FROM order_bids b
        LEFT JOIN users u ON b.carrier_id = u.id
@@ -731,16 +739,105 @@ app.post('/api/orders/:id/assign', authenticate, async (req, res) => {
     const carrier = await get('SELECT * FROM users WHERE id = ? AND role = \'carrier\'', [carrierId]);
     if (!carrier) return res.status(404).json({ error: 'Haydovchi topilmadi' });
 
+    const bid = await get('SELECT * FROM order_bids WHERE order_id = ? AND carrier_id = ?', [orderId, carrier.id]);
+    const agreedPrice = bid?.proposed_price || order.price;
+    const agreementCode = order.agreement_code || `IG-${new Date().getFullYear()}-${String(orderId).padStart(4, '0')}`;
+
     await run(
-      'UPDATE orders SET status = \'assigned\', assigned_carrier_id = ?, assigned_carrier_name = ? WHERE id = ?',
-      [carrier.id, carrier.full_name, orderId]
+      `UPDATE orders SET status = 'assigned', assigned_carrier_id = ?, assigned_carrier_name = ?, agreement_code = ?, agreed_price = ?, assigned_at = ${process.env.DATABASE_URL ? 'NOW()' : 'CURRENT_TIMESTAMP'} WHERE id = ?`,
+      [carrier.id, carrier.full_name, agreementCode, agreedPrice, orderId]
     );
     await run('UPDATE order_bids SET status = \'accepted\' WHERE order_id = ? AND carrier_id = ?', [orderId, carrier.id]);
     await run('UPDATE order_bids SET status = \'rejected\' WHERE order_id = ? AND carrier_id != ?', [orderId, carrier.id]);
 
-    res.json({ success: true, message: `Yuk ${carrier.full_name} ga biriktirildi!` });
+    res.json({ success: true, agreement_code: agreementCode, message: `Yuk ${carrier.full_name} ga biriktirildi! Qaydnoma: ${agreementCode}` });
   } catch (err) {
     console.error('assign error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+// Elektron Kelishuv Qaydnomasi (faqat Broker, Biriktirilgan Haydovchi va Admin uchun)
+app.get('/api/orders/:id/agreement', authenticate, async (req, res) => {
+  try {
+    const orderId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(orderId)) return res.status(400).json({ error: 'Noto\'g\'ri ID' });
+
+    const order = await get('SELECT * FROM orders WHERE id = ?', [orderId]);
+    if (!order) return res.status(404).json({ error: 'Buyurtma topilmadi' });
+
+    if (req.user.id !== order.broker_id && req.user.id !== order.assigned_carrier_id && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Bu qaydnoma faqat buyurtma qatnashchilari uchun ochiq' });
+    }
+    if (!order.assigned_carrier_id) {
+      return res.status(400).json({ error: 'Bu yukka hali haydovchi biriktirilmagan' });
+    }
+
+    const broker = await get('SELECT id, full_name, phone, doc_status, doc_info, license_info, rating_avg, rating_count FROM users WHERE id = ?', [order.broker_id]);
+    const carrier = await get('SELECT id, full_name, phone, ownership_type, truck_model, truck_plate, truck_capacity, truck_dimensions, insurance_info, license_info, doc_status, doc_info, rating_avg, rating_count FROM users WHERE id = ?', [order.assigned_carrier_id]);
+
+    res.json({
+      agreement_code: order.agreement_code || `IG-${new Date().getFullYear()}-${String(order.id).padStart(4, '0')}`,
+      order: {
+        id: order.id,
+        from_region: order.from_region,
+        from_district: order.from_district,
+        to_region: order.to_region,
+        to_district: order.to_district,
+        cargo_title: order.cargo_title,
+        cargo_weight: order.cargo_weight,
+        cargo_volume: order.cargo_volume || '',
+        body_type: order.body_type,
+        agreed_price: order.agreed_price || order.price,
+        payment_terms: order.payment_terms || 'Kelishuv asosida',
+        loading_date: order.loading_date || 'Kelishilgan vaqtda',
+        status: order.status,
+        assigned_at: order.assigned_at || order.created_at,
+      },
+      broker,
+      carrier,
+    });
+  } catch (err) {
+    console.error('agreement error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+// Nizo / Arbitraj da'vosi ochish (7 kunlik reglament asosida)
+app.post('/api/orders/:id/dispute', authenticate, async (req, res) => {
+  try {
+    const orderId = parseInt(req.params.id, 10);
+    const category = sanitizeText(req.body.category || 'other', 40);
+    const description = sanitizeText(req.body.description || '', 600);
+    if (!Number.isInteger(orderId) || description.length < 10) {
+      return res.status(400).json({ error: 'Nizo sababini kamida 10 ta belgi bilan batafsil yozing' });
+    }
+
+    const order = await get('SELECT * FROM orders WHERE id = ?', [orderId]);
+    if (!order || !order.assigned_carrier_id) {
+      return res.status(400).json({ error: 'Faqat haydovchi biriktirilgan buyurtmada nizo ochish mumkin' });
+    }
+
+    let againstId, againstName;
+    if (req.user.id === order.broker_id) {
+      againstId = order.assigned_carrier_id;
+      againstName = order.assigned_carrier_name;
+    } else if (req.user.id === order.assigned_carrier_id) {
+      againstId = order.broker_id;
+      againstName = order.broker_name;
+    } else {
+      return res.status(403).json({ error: 'Ruxsat yo\'q' });
+    }
+
+    const code = order.agreement_code || `IG-${new Date().getFullYear()}-${String(order.id).padStart(4, '0')}`;
+    await run(
+      'INSERT INTO disputes (order_id, agreement_code, opened_by_id, opened_by_name, against_user_id, against_user_name, category, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [orderId, code, req.user.id, req.user.full_name, againstId, againstName, category, description]
+    );
+
+    res.json({ success: true, message: 'Da’vo/nizo qayd etildi! Mediatsiya va admin ko‘rib chiqishi uchun yuborildi.' });
+  } catch (err) {
+    console.error('dispute error:', err);
     res.status(500).json({ error: 'Server xatosi' });
   }
 });
@@ -783,8 +880,11 @@ app.post('/api/orders', authenticate, async (req, res) => {
     const to_district = sanitizeText(req.body.to_district, 60);
     const cargo_title = sanitizeText(req.body.cargo_title, 150);
     const cargo_weight = sanitizeText(req.body.cargo_weight, 40);
+    const cargo_volume = sanitizeText(req.body.cargo_volume || '', 40);
     const body_type = sanitizeText(req.body.body_type, 40);
     const price = sanitizeText(req.body.price, 60);
+    const payment_terms = sanitizeText(req.body.payment_terms || '', 80);
+    const loading_date = sanitizeText(req.body.loading_date || '', 60);
     const contact_phone = normalizePhone(req.body.contact_phone) || sanitizeText(req.body.contact_phone, 30);
     const notes = sanitizeText(req.body.notes, 500);
 
@@ -810,9 +910,9 @@ app.post('/api/orders', authenticate, async (req, res) => {
     const expiresAt = Date.now() + ttlHours * 3600 * 1000;
 
     const result = await run(
-      `INSERT INTO orders (broker_id, broker_name, from_region, from_district, to_region, to_district, cargo_title, cargo_weight, body_type, price, contact_phone, notes, status, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
-      [req.user.id, req.user.full_name, from_region, from_district, to_region, to_district, cargo_title, cargo_weight, body_type, price, contact_phone, notes, expiresAt]
+      `INSERT INTO orders (broker_id, broker_name, from_region, from_district, to_region, to_district, cargo_title, cargo_weight, cargo_volume, body_type, price, payment_terms, loading_date, contact_phone, notes, status, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+      [req.user.id, req.user.full_name, from_region, from_district, to_region, to_district, cargo_title, cargo_weight, cargo_volume, body_type, price, payment_terms, loading_date, contact_phone, notes, expiresAt]
     );
 
     res.json({ success: true, id: result.id });
@@ -1371,6 +1471,28 @@ app.get('/api/admin/reports', authenticate, requireAdmin, async (req, res) => {
   try {
     const rows = await query('SELECT * FROM reports ORDER BY created_at DESC');
     res.json(rows);
+  } catch {
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+app.get('/api/admin/disputes', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const rows = await query('SELECT * FROM disputes ORDER BY created_at DESC');
+    res.json(rows);
+  } catch {
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+app.patch('/api/admin/disputes/:id', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const status = ['mediation', 'admin_review', 'resolved'].includes(req.body.status) ? req.body.status : 'resolved';
+    const resolution_note = sanitizeText(req.body.resolution_note || '', 300);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'Noto\'g\'ri ID' });
+    await run('UPDATE disputes SET status = ?, resolution_note = ? WHERE id = ?', [status, resolution_note, id]);
+    res.json({ success: true });
   } catch {
     res.status(500).json({ error: 'Server xatosi' });
   }

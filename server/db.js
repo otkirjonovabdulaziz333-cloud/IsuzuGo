@@ -76,6 +76,10 @@ if (process.env.DATABASE_URL) {
       "rating_count INTEGER DEFAULT 0",
       "blacklist_reason TEXT DEFAULT ''",
       "keys_balance INTEGER DEFAULT 0",
+      "ownership_type TEXT DEFAULT 'owner'",
+      "truck_dimensions TEXT DEFAULT ''",
+      "insurance_info TEXT DEFAULT ''",
+      "license_info TEXT DEFAULT ''",
     ];
     for (const col of userCols) {
       await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${col}`);
@@ -127,6 +131,12 @@ if (process.env.DATABASE_URL) {
     await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS assigned_carrier_id INTEGER`);
     await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS assigned_carrier_name TEXT DEFAULT ''`);
     await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS expires_at BIGINT DEFAULT 0`);
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS cargo_volume TEXT DEFAULT ''`);
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_terms TEXT DEFAULT ''`);
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS loading_date TEXT DEFAULT ''`);
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS agreement_code TEXT DEFAULT ''`);
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS agreed_price TEXT DEFAULT ''`);
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ`);
     await pool.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check`);
 
     await pool.query(`
@@ -215,6 +225,23 @@ if (process.env.DATABASE_URL) {
         note TEXT NOT NULL,
         updated_at TIMESTAMPTZ DEFAULT NOW(),
         UNIQUE(user_id, target_type, target_id)
+      )
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS disputes (
+        id SERIAL PRIMARY KEY,
+        order_id INTEGER NOT NULL,
+        agreement_code TEXT DEFAULT '',
+        opened_by_id INTEGER NOT NULL,
+        opened_by_name TEXT NOT NULL,
+        against_user_id INTEGER NOT NULL,
+        against_user_name TEXT NOT NULL,
+        category TEXT NOT NULL,
+        description TEXT NOT NULL,
+        status TEXT DEFAULT 'mediation' CHECK(status IN ('mediation', 'admin_review', 'resolved')),
+        resolution_note TEXT DEFAULT '',
+        created_at TIMESTAMPTZ DEFAULT NOW()
       )
     `);
 
@@ -318,6 +345,10 @@ if (process.env.DATABASE_URL) {
       "rating_count INTEGER DEFAULT 0",
       "blacklist_reason TEXT DEFAULT ''",
       "keys_balance INTEGER DEFAULT 0",
+      "ownership_type TEXT DEFAULT 'owner'",
+      "truck_dimensions TEXT DEFAULT ''",
+      "insurance_info TEXT DEFAULT ''",
+      "license_info TEXT DEFAULT ''",
     ];
     for (const col of userCols) {
       await ensureSqliteCol('users', col);
@@ -365,6 +396,12 @@ if (process.env.DATABASE_URL) {
     await ensureSqliteCol('orders', 'assigned_carrier_id INTEGER');
     await ensureSqliteCol('orders', "assigned_carrier_name TEXT DEFAULT ''");
     await ensureSqliteCol('orders', 'expires_at INTEGER DEFAULT 0');
+    await ensureSqliteCol('orders', "cargo_volume TEXT DEFAULT ''");
+    await ensureSqliteCol('orders', "payment_terms TEXT DEFAULT ''");
+    await ensureSqliteCol('orders', "loading_date TEXT DEFAULT ''");
+    await ensureSqliteCol('orders', "agreement_code TEXT DEFAULT ''");
+    await ensureSqliteCol('orders', "agreed_price TEXT DEFAULT ''");
+    await ensureSqliteCol('orders', 'assigned_at DATETIME');
 
     await run(`
       CREATE TABLE IF NOT EXISTS order_bids (
@@ -452,6 +489,23 @@ if (process.env.DATABASE_URL) {
         note TEXT NOT NULL,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(user_id, target_type, target_id)
+      )
+    `);
+
+    await run(`
+      CREATE TABLE IF NOT EXISTS disputes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        order_id INTEGER NOT NULL,
+        agreement_code TEXT DEFAULT '',
+        opened_by_id INTEGER NOT NULL,
+        opened_by_name TEXT NOT NULL,
+        against_user_id INTEGER NOT NULL,
+        against_user_name TEXT NOT NULL,
+        category TEXT NOT NULL,
+        description TEXT NOT NULL,
+        status TEXT DEFAULT 'mediation' CHECK(status IN ('mediation', 'admin_review', 'resolved')),
+        resolution_note TEXT DEFAULT '',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
     `);
 

@@ -5,9 +5,13 @@ import { X, Truck, ShieldCheck, Upload, CheckCircle2, Clock, AlertTriangle, Star
 export const ProfileModal = ({ isOpen, onClose }) => {
   const { user, token, setUserData } = useAuth();
   const [fullName, setFullName] = useState('');
+  const [ownershipType, setOwnershipType] = useState('owner');
   const [truckModel, setTruckModel] = useState('');
   const [truckPlate, setTruckPlate] = useState('');
   const [truckCapacity, setTruckCapacity] = useState('');
+  const [truckDimensions, setTruckDimensions] = useState('');
+  const [insuranceInfo, setInsuranceInfo] = useState('');
+  const [licenseInfo, setLicenseInfo] = useState('');
   const [docInfo, setDocInfo] = useState('');
   const [docImage, setDocImage] = useState('');
   const [saving, setSaving] = useState(false);
@@ -16,9 +20,13 @@ export const ProfileModal = ({ isOpen, onClose }) => {
   useEffect(() => {
     if (isOpen && user) {
       setFullName(user.full_name || '');
+      setOwnershipType(user.ownership_type || 'owner');
       setTruckModel(user.truck_model || '');
       setTruckPlate(user.truck_plate || '');
       setTruckCapacity(user.truck_capacity || '');
+      setTruckDimensions(user.truck_dimensions || '');
+      setInsuranceInfo(user.insurance_info || '');
+      setLicenseInfo(user.license_info || '');
       setDocInfo(user.doc_info || '');
       setDocImage('');
       setMsg(null);
@@ -52,9 +60,13 @@ export const ProfileModal = ({ isOpen, onClose }) => {
         },
         body: JSON.stringify({
           full_name: fullName,
+          ownership_type: ownershipType,
           truck_model: truckModel,
           truck_plate: truckPlate,
           truck_capacity: truckCapacity,
+          truck_dimensions: truckDimensions,
+          insurance_info: insuranceInfo,
+          license_info: licenseInfo,
           doc_info: docInfo,
           doc_image: docImage || undefined,
         }),
@@ -131,8 +143,24 @@ export const ProfileModal = ({ isOpen, onClose }) => {
             <div className="bg-blue-50/50 border border-blue-100 rounded-2xl p-4 space-y-3">
               <div className="flex items-center gap-2 text-xs font-black text-blue-900">
                 <Truck className="w-4 h-4 text-blue-600" />
-                <span>Yuk mashinasi ma’lumotlari</span>
+                <span>Yuk mashinasi va Tashuvchi maqomi</span>
               </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => setOwnershipType('owner')}
+                  className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer ${
+                    ownershipType === 'owner' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200'
+                  }`}>
+                  🚛 O‘z mashinam (Haqiqiy)
+                </button>
+                <button type="button" onClick={() => setOwnershipType('intermediary')}
+                  className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer ${
+                    ownershipType === 'intermediary' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200'
+                  }`}>
+                  🤝 Vositachi / Ekspeditor
+                </button>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">Mashina rusumi:</label>
@@ -147,14 +175,35 @@ export const ProfileModal = ({ isOpen, onClose }) => {
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white uppercase font-mono" />
                 </div>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Yuk ko‘tarish hajmi:</label>
+                  <input type="text" value={truckCapacity} onChange={e => setTruckCapacity(e.target.value)}
+                    placeholder="Masalan: 5 tonna"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Kuzov o‘lchami / hajmi:</label>
+                  <input type="text" value={truckDimensions} onChange={e => setTruckDimensions(e.target.value)}
+                    placeholder="Masalan: 4.2x2.1x2.0m / 18 m³"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white" />
+                </div>
+              </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Yuk ko‘tarish hajmi:</label>
-                <input type="text" value={truckCapacity} onChange={e => setTruckCapacity(e.target.value)}
-                  placeholder="Masalan: 5 tonna"
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Sug‘urta (OSAGO / Yuk sug‘urtasi):</label>
+                <input type="text" value={insuranceInfo} onChange={e => setInsuranceInfo(e.target.value)}
+                  placeholder="Masalan: OSAGO amalda (2027-yilgacha)"
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white" />
               </div>
             </div>
           )}
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Transport litsenziyasi / STIR holati:</label>
+            <input type="text" value={licenseInfo} onChange={e => setLicenseInfo(e.target.value)}
+              placeholder="Masalan: Litsenziya № 004512 (faol)"
+              className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm" />
+          </div>
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
