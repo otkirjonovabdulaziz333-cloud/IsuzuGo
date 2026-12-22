@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useLang } from '../context/LanguageContext';
 import {
   X, Mail, Phone, User, Key, CheckCircle2, ShieldAlert, ArrowRight,
   RotateCw, Truck, Briefcase, Lock, Eye, EyeOff, Send
@@ -7,6 +8,7 @@ import {
 
 export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
   const { login } = useAuth();
+  const { t } = useLang();
   const [mode, setMode] = useState(initialMode);
   const [step, setStep] = useState(1);
   const [channel, setChannel] = useState('gmail'); // 'gmail' | 'telegram'
@@ -173,15 +175,15 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
 
           <h2 className="text-xl font-black tracking-tight">
             {mode === 'admin'
-              ? 'Administrator Kirishi'
+              ? t('authAdminTitle')
               : mode === 'login'
-              ? 'Tizimga kirish'
-              : 'IsuzuGo hisobini yaratish'}
+              ? t('authLoginTitle')
+              : t('authRegisterTitle')}
           </h2>
           <p className="text-xs text-blue-100 mt-1">
             {mode === 'admin'
-              ? 'Boshqaruv paneliga kirish'
-              : 'Telegram yoki Gmail orqali xavfsiz tasdiqlash'}
+              ? t('authAdminSub')
+              : t('authUserSub')}
           </p>
         </div>
 
@@ -200,7 +202,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                       : 'text-slate-500 hover:text-slate-700'
                   }`}
                 >
-                  {m === 'register' ? 'Ro‘yxatdan o‘tish' : 'Kirish'}
+                  {m === 'register' ? t('register') : t('login')}
                 </button>
               ))}
             </div>
@@ -227,7 +229,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
             <form onSubmit={handleAdminLogin} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Administrator paroli:
+                  {t('authAdminPassLabel')}
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
@@ -236,7 +238,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                     required
                     value={adminPassword}
                     onChange={(e) => setAdminPassword(e.target.value)}
-                    placeholder="Admin parolini kiriting"
+                    placeholder={t('authAdminPassPh')}
                     className="w-full pl-10 pr-10 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                     autoFocus
                   />
@@ -255,7 +257,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                 disabled={loading || !adminPassword}
                 className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold py-3 rounded-xl text-sm shadow-md transition-all cursor-pointer"
               >
-                {loading ? <RotateCw className="w-4 h-4 animate-spin mx-auto" /> : 'Kirish'}
+                {loading ? <RotateCw className="w-4 h-4 animate-spin mx-auto" /> : t('login')}
               </button>
 
               <button
@@ -263,7 +265,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                 onClick={() => { setMode('login'); setError(''); setAdminPassword(''); }}
                 className="w-full text-center text-xs text-slate-400 hover:text-slate-600 mt-1"
               >
-                ← Oddiy foydalanuvchi sifatida kirish
+                {t('authBackUser')}
               </button>
             </form>
 
@@ -271,7 +273,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
             <form onSubmit={handleSendOtp} autoComplete="off" className="space-y-4">
               {/* Channel selector: Telegram vs Gmail */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Kod olish usuli:</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">{t('authChannelLabel')}</label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -283,7 +285,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                     }`}
                   >
                     <Send className="w-3.5 h-3.5 text-sky-600" />
-                    <span>Telegram {channelsInfo.telegram ? '(Tez)' : ''}</span>
+                    <span>Telegram {channelsInfo.telegram ? t('authFast') : ''}</span>
                   </button>
                   <button
                     type="button"
@@ -300,7 +302,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                 </div>
                 {channel === 'telegram' && !channelsInfo.telegram && (
                   <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2 mt-2">
-                    Telegram bot hali ulanmagan (admin tomonidan `TELEGRAM_BOT_TOKEN` qo‘shilishi kerak). Hozircha <b>Gmail</b> orqali kiring.
+                    {t('authTgNotReady')}
                   </p>
                 )}
               </div>
@@ -308,7 +310,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
               {mode === 'register' && (
                 <>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">Ism va Familiya:</label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">{t('authFullName')}</label>
                     <div className="relative">
                       <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                       <input
@@ -317,30 +319,30 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                         autoComplete="off"
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Masalan: Jamshid Aliyev"
+                        placeholder={t('authFullNamePh')}
                         className="w-full pl-10 pr-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">Rol:</label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">{t('authRole')}</label>
                     <div className="grid grid-cols-2 gap-3">
                       {[
                         {
                           value: 'carrier',
                           icon: <Truck className="w-4 h-4" />,
-                          title: 'Yuk tashuvchi',
-                          sub: 'Isuzu / yuk mashinasi haydovchisi',
-                          badge: 'Bepul foydalanish',
+                          title: t('authCarrierTitle'),
+                          sub: t('authCarrierSub'),
+                          badge: t('authCarrierBadge'),
                           badgeColor: 'text-amber-700 bg-amber-100',
                         },
                         {
                           value: 'broker',
                           icon: <Briefcase className="w-4 h-4" />,
-                          title: 'Broker',
-                          sub: 'Dispetcher / Yuk egasi',
-                          badge: 'E\'lon bepul',
+                          title: t('authBrokerTitle'),
+                          sub: t('authBrokerSub'),
+                          badge: t('authBrokerBadge'),
                           badgeColor: 'text-slate-600 bg-slate-100',
                         },
                       ].map((r) => (
@@ -369,7 +371,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Telefon raqam:</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">{t('authPhone')}</label>
                 <div className="relative">
                   <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                   <input
@@ -386,7 +388,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
               {channel === 'gmail' && (
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Gmail manzil (OTP kod shu yerga keladi):
+                    {t('authEmail')}
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
@@ -411,7 +413,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                   <RotateCw className="w-5 h-5 animate-spin" />
                 ) : (
                   <>
-                    <span>Tasdiqlash kodini olish</span>
+                    <span>{t('authGetCode')}</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
@@ -423,7 +425,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                   onClick={() => { setMode('admin'); resetAll(); }}
                   className="text-[11px] text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
                 >
-                  Administrator kirishi
+                  {t('authAdminLink')}
                 </button>
               </div>
             </form>
@@ -439,13 +441,13 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                   className="w-full flex items-center justify-center gap-2 bg-sky-500 hover:bg-sky-600 text-white font-bold py-3 rounded-xl text-sm shadow-md transition-all"
                 >
                   <Send className="w-4 h-4" />
-                  <span>Telegram botdan kodni olish (START)</span>
+                  <span>{t('authTgOpenBtn')}</span>
                 </a>
               )}
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  6 xonali tasdiqlash kodini kiriting:
+                  {t('authEnterOtp')}
                 </label>
                 <div className="relative">
                   <Key className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
@@ -463,8 +465,8 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                 </div>
                 <p className="text-[11px] text-slate-400 text-center mt-2">
                   {channel === 'telegram'
-                    ? 'Telegram botda START bosing va «📱 Telefon raqamimni tasdiqlash» tugmasini bosing — kod keladi'
-                    : `${email} pochtaga yuborildi (Spam papkasini ham tekshiring)`}
+                    ? t('authTgHint')
+                    : `${email} ${t('authGmailHint')}`}
                 </p>
               </div>
 
@@ -476,7 +478,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                   className="w-4 h-4 accent-blue-600 rounded cursor-pointer"
                 />
                 <span className="text-xs font-semibold text-slate-700">
-                  Meni 1 oy (30 kun) eslab qolish — qayta kod kiritmaslik uchun
+                  {t('authRemember30')}
                 </span>
               </label>
 
@@ -485,7 +487,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                 disabled={loading || otpCode.length < 6}
                 className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold py-3 rounded-xl text-sm shadow-md transition-all cursor-pointer"
               >
-                {loading ? <RotateCw className="w-5 h-5 animate-spin mx-auto" /> : 'Tasdiqlash va Kirish'}
+                {loading ? <RotateCw className="w-5 h-5 animate-spin mx-auto" /> : t('authVerifyBtn')}
               </button>
 
               <button
@@ -493,7 +495,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                 onClick={() => { setStep(1); setOtpCode(''); setError(''); setSuccessMsg(''); }}
                 className="w-full text-center text-xs text-slate-500 hover:text-slate-700 font-medium cursor-pointer"
               >
-                ← Orqaga qaytish
+                {t('authBack')}
               </button>
             </form>
           )}

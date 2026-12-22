@@ -298,7 +298,7 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
                 activeTab === 'favorites' ? 'bg-amber-500 text-white shadow-xs' : 'bg-slate-100 text-slate-600'
               }`}>
               <Bookmark className="w-3.5 h-3.5" />
-              ★ Sevimlilar ({favoriteOrders.length})
+              {t('favoritesTab')} ({favoriteOrders.length})
             </button>
             <button onClick={() => setActiveTab('my_bids')}
               className={`shrink-0 text-xs font-bold px-3.5 py-2 rounded-xl cursor-pointer flex items-center gap-1.5 ${
@@ -410,7 +410,7 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
                   {(ord.payment_terms || ord.loading_date) && (
                     <div className="text-[11px] text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-100 space-y-0.5">
                       {ord.payment_terms && <div>💳 {ord.payment_terms}</div>}
-                      {ord.loading_date && <div>📅 Yuklash: {ord.loading_date}</div>}
+                      {ord.loading_date && <div>📅 {t('loadingTime')} {ord.loading_date}</div>}
                     </div>
                   )}
 
@@ -433,7 +433,7 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
                         className="flex items-center gap-0.5 font-bold text-amber-600 shrink-0 cursor-pointer"
                       >
                         <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                        <span>{ord.broker_rating_count > 0 ? `${ord.broker_rating_avg} (${ord.broker_rating_count})` : 'Sharhlar'}</span>
+                        <span>{ord.broker_rating_count > 0 ? `${ord.broker_rating_avg} (${ord.broker_rating_count})` : t('reviewsWord')}</span>
                       </button>
                     </div>
                     {ord.broker_traffic_light && (
@@ -452,7 +452,7 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
                           className="w-full text-left bg-amber-50/80 border border-amber-200 rounded-xl px-2.5 py-1.5 text-[11px] text-amber-900 flex items-start gap-1.5 cursor-pointer hover:bg-amber-100/70"
                         >
                           <StickyNote className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-                          <span className="line-clamp-2"><b>Eslatma:</b> {ord.my_note}</span>
+                          <span className="line-clamp-2"><b>{t('notePrefix')}</b> {ord.my_note}</span>
                         </button>
                       ) : (
                         <button
@@ -460,7 +460,7 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
                           onClick={() => { setNoteTarget({ order_id: ord.id, title: ord.cargo_title }); setNoteText(''); }}
                           className="text-[11px] text-slate-400 hover:text-amber-700 flex items-center gap-1 cursor-pointer font-medium"
                         >
-                          <StickyNote className="w-3 h-3" /> + Shaxsiy eslatma yozish
+                          <StickyNote className="w-3 h-3" /> {t('addNoteBtn')}
                         </button>
                       )}
                     </div>
@@ -552,7 +552,7 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
                       className="flex-1 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <MessageCircle className="w-3.5 h-3.5" />
-                      <span>Yozishish (Chat)</span>
+                      <span>{t('chatBtn')}</span>
                     </button>
                   </div>
 
@@ -563,7 +563,7 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
                         onClick={() => setAgreementOrderId(ord.id)}
                         className="w-full bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <FileText className="w-3.5 h-3.5" /> Kelishuv qaydnomasi & Nizo
+                        <FileText className="w-3.5 h-3.5" /> {t('agreementAndDispute')}
                       </button>
                       <div className="flex gap-2">
                         {!ord.my_review_count && (
@@ -680,21 +680,21 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
           <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-slate-900 flex items-center gap-1.5">
-                <StickyNote className="w-4 h-4 text-amber-500" /> Shaxsiy eslatma
+                <StickyNote className="w-4 h-4 text-amber-500" /> {t('noteModalTitle')}
               </h3>
               <button onClick={() => setNoteTarget(null)} className="p-1 text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
-            <p className="text-xs text-slate-500">Bu eslatma faqat sizga ko‘rinadi ({noteTarget.title})</p>
+            <p className="text-xs text-slate-500">{t('noteModalSub')} ({noteTarget.title})</p>
             <form onSubmit={handleSaveNote} className="space-y-3">
               <textarea
                 rows={3}
                 value={noteText}
                 onChange={e => setNoteText(e.target.value)}
-                placeholder="Masalan: Soat 17:00 da qayta telefon qilish kerak..."
+                placeholder={t('notePlaceholder')}
                 className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs"
               />
               <button type="submit" className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm cursor-pointer">
-                Saqlash
+                {t('saveBtn')}
               </button>
             </form>
           </div>

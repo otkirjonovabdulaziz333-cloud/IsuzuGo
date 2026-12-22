@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useLang } from '../context/LanguageContext';
 import { X, Send, MessageCircle, ArrowLeft, ShieldCheck, Truck } from 'lucide-react';
 
 export const ChatModal = ({ isOpen, onClose, initialChat = null }) => {
   // initialChat: { order_id, peer_id, peer_name, cargo_title, from_region, to_region }
   const { user, token } = useAuth();
+  const { t } = useLang();
 
   const [conversations, setConversations] = useState([]);
   const [activeChat, setActiveChat] = useState(initialChat);
@@ -102,12 +104,12 @@ export const ChatModal = ({ isOpen, onClose, initialChat = null }) => {
             )}
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-black truncate">
-                {activeChat ? activeChat.peer_name : 'Xabarlar (Chat)'}
+                {activeChat ? activeChat.peer_name : t('chatTitle')}
               </h3>
               <p className="text-[11px] text-blue-100 truncate">
                 {activeChat
                   ? `${activeChat.from_region} → ${activeChat.to_region} · ${activeChat.cargo_title}`
-                  : 'Broker va haydovchilar bilan jonli yozishuv'}
+                  : t('chatSub')}
               </p>
             </div>
           </div>
@@ -122,9 +124,9 @@ export const ChatModal = ({ isOpen, onClose, initialChat = null }) => {
             {conversations.length === 0 ? (
               <div className="text-center py-16 px-4">
                 <MessageCircle className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <p className="text-sm font-bold text-slate-700">Hozircha yozishmalar yo‘q</p>
+                <p className="text-sm font-bold text-slate-700">{t('chatEmpty')}</p>
                 <p className="text-xs text-slate-400 mt-1">
-                  Yuk kartochkasidagi "Yozishish (Chat)" tugmasini bosib suhbat boshlashingiz mumkin.
+                  {t('chatEmptySub')}
                 </p>
               </div>
             ) : (
@@ -166,7 +168,7 @@ export const ChatModal = ({ isOpen, onClose, initialChat = null }) => {
                 <p className="text-xs text-slate-400 text-center py-8">Yuklanmoqda...</p>
               ) : messages.length === 0 ? (
                 <div className="text-center py-12 text-xs text-slate-400">
-                  Suhbatni boshlash uchun birinchi xabarni yozing (masalan: narx, yuklash vaqti, manzil).
+                  {t('chatStartPrompt')}
                 </div>
               ) : (
                 messages.map((m) => {
@@ -198,7 +200,7 @@ export const ChatModal = ({ isOpen, onClose, initialChat = null }) => {
                 type="text"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="Xabar yozing..."
+                placeholder={t('chatPlaceholder')}
                 className="flex-1 px-4 py-2.5 bg-slate-100 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 autoFocus
               />

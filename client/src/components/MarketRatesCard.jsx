@@ -1,16 +1,22 @@
 import React, { useState, useEffect } from 'react';
+import { useLang } from '../context/LanguageContext';
 import { TrendingUp } from 'lucide-react';
 
-const fmtMln = (num) => {
-  if (!num) return '—';
-  if (num >= 1_000_000) {
-    return `${(num / 1_000_000).toFixed(1).replace(/\.0$/, '')} mln`;
-  }
-  return `${Math.round(num / 1000)} ming`;
-};
-
 export const MarketRatesCard = ({ fromRegion = '', toRegion = '' }) => {
+  const { lang, t } = useLang();
   const [data, setData] = useState({ matched: null, routes: [] });
+
+  const fmtMln = (num) => {
+    if (!num) return '—';
+    const mlnWord = lang === 'ru' ? 'млн' : lang === 'uz_cyrl' ? 'млн' : 'mln';
+    const mingWord = lang === 'ru' ? 'тыс' : lang === 'uz_cyrl' ? 'минг' : 'ming';
+    if (num >= 1_000_000) {
+      return `${(num / 1_000_000).toFixed(1).replace(/\.0$/, '')} ${mlnWord}`;
+    }
+    return `${Math.round(num / 1000)} ${mingWord}`;
+  };
+
+  const currency = lang === 'ru' ? 'сум' : lang === 'uz_cyrl' ? 'сўм' : 'so‘m';
 
   useEffect(() => {
     let url = '/api/market-rates';
@@ -32,12 +38,8 @@ export const MarketRatesCard = ({ fromRegion = '', toRegion = '' }) => {
           <TrendingUp className="w-4 h-4" />
         </div>
         <div>
-          <h4 className="text-xs sm:text-sm font-black text-slate-900">
-            Bozor narxlari (oxirgi 30 kun)
-          </h4>
-          <p className="text-[11px] text-slate-500">
-            Haqiqiy e’lonlar asosida o‘rtacha yo‘nalish narxlari
-          </p>
+          <h4 className="text-xs sm:text-sm font-black text-slate-900">{t('marketTitle')}</h4>
+          <p className="text-[11px] text-slate-500">{t('marketSub')}</p>
         </div>
       </div>
 
@@ -48,10 +50,10 @@ export const MarketRatesCard = ({ fromRegion = '', toRegion = '' }) => {
           </span>
           <div className="flex items-center gap-2">
             <span className="font-black text-emerald-700 text-sm">
-              {fmtMln(data.matched.min_price)} — {fmtMln(data.matched.max_price)} so‘m
+              {fmtMln(data.matched.min_price)} — {fmtMln(data.matched.max_price)} {currency}
             </span>
             <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full">
-              o‘rtacha {fmtMln(data.matched.avg_price)} ({data.matched.count} ta yuk)
+              {t('marketAvg')} {fmtMln(data.matched.avg_price)} ({data.matched.count} {t('marketLoads')})
             </span>
           </div>
         </div>
@@ -63,9 +65,9 @@ export const MarketRatesCard = ({ fromRegion = '', toRegion = '' }) => {
                 {r.from_region} → {r.to_region}
               </div>
               <div className="font-black text-emerald-700 whitespace-nowrap">
-                {fmtMln(r.min_price)} — {fmtMln(r.max_price)} so‘m
+                {fmtMln(r.min_price)} — {fmtMln(r.max_price)} {currency}
               </div>
-              <div className="text-[10px] text-slate-400">o‘rtacha {fmtMln(r.avg_price)}</div>
+              <div className="text-[10px] text-slate-400">{t('marketAvg')} {fmtMln(r.avg_price)}</div>
             </div>
           ))}
         </div>

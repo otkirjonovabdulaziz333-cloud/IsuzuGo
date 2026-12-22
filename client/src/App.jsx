@@ -90,20 +90,20 @@ const MainContent = () => {
             <div className="space-y-2">
               <p className="font-bold text-white uppercase tracking-wider text-[11px]">{t('footerDrivers')}</p>
               <ul className="space-y-1.5">
-                <li>• Barcha viloyatlar bo‘yicha yangi yuklar</li>
-                <li>• Broker raqamini bepul ko‘rish</li>
-                <li>• Yukka taklif yuborish va reyting</li>
-                <li>• O‘zbek (Lotin/Kirill) va Rus tillari</li>
+                <li>{t('fd1')}</li>
+                <li>{t('fd2')}</li>
+                <li>{t('fd3')}</li>
+                <li>{t('fd4')}</li>
               </ul>
             </div>
 
             <div className="space-y-2">
               <p className="font-bold text-white uppercase tracking-wider text-[11px]">{t('footerBrokers')}</p>
               <ul className="space-y-1.5">
-                <li>• Cheklovlarsiz bepul e’lon joylashtirish</li>
-                <li>• Tasdiqlangan haydovchilarni tanlash</li>
-                <li>• Real vaqtda buyurtma holatini boshqarish</li>
-                <li>• Reyting va xavfsizlik tizimi</li>
+                <li>{t('fb1')}</li>
+                <li>{t('fb2')}</li>
+                <li>{t('fb3')}</li>
+                <li>{t('fb4')}</li>
               </ul>
             </div>
           </div>

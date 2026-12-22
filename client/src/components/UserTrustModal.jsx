@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useLang } from '../context/LanguageContext';
 import { X, ShieldCheck, Star, Flag, Ban, CheckCircle2, Truck, Briefcase } from 'lucide-react';
 
 export const SvetoforBadge = ({ light = 'yellow', size = 'sm' }) => {
+  const { t } = useLang();
   const cfg = {
-    green: { dot: 'bg-emerald-500', bg: 'bg-emerald-50 border-emerald-200 text-emerald-800', label: 'Yashil (Ishonchli)' },
-    yellow: { dot: 'bg-amber-400', bg: 'bg-amber-50 border-amber-200 text-amber-800', label: 'Sariq (O‘rtacha)' },
-    red: { dot: 'bg-red-500', bg: 'bg-red-50 border-red-200 text-red-800', label: 'Qizil (Xavfli)' },
-  }[light] || { dot: 'bg-amber-400', bg: 'bg-amber-50 border-amber-200 text-amber-800', label: 'Sariq' };
+    green: { dot: 'bg-emerald-500', bg: 'bg-emerald-50 border-emerald-200 text-emerald-800', label: t('svGreen') },
+    yellow: { dot: 'bg-amber-400', bg: 'bg-amber-50 border-amber-200 text-amber-800', label: t('svYellow') },
+    red: { dot: 'bg-red-500', bg: 'bg-red-50 border-red-200 text-red-800', label: t('svRed') },
+  }[light] || { dot: 'bg-amber-400', bg: 'bg-amber-50 border-amber-200 text-amber-800', label: t('svYellow') };
 
   return (
     <span

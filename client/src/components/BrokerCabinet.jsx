@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useLang } from '../context/LanguageContext';
 import { REGIONS_DATA, BODY_TYPES } from '../data/regions';
 import { UserTrustModal, SvetoforBadge } from './UserTrustModal';
 import { MarketRatesCard } from './MarketRatesCard';
@@ -13,6 +14,7 @@ import {
 
 export const BrokerCabinet = ({ onOpenChat }) => {
   const { user, token } = useAuth();
+  const { t } = useLang();
 
   const [activeTab, setActiveTab] = useState('my_orders'); // 'add_order' | 'my_orders' | 'other_brokers'
 
@@ -299,7 +301,7 @@ export const BrokerCabinet = ({ onOpenChat }) => {
           }`}
         >
           <ListOrdered className="w-4 h-4" />
-          <span>Mening buyurtmalarim ({myOrders.length})</span>
+          <span>{t('brMyOrders')} ({myOrders.length})</span>
         </button>
 
         <button
@@ -311,7 +313,7 @@ export const BrokerCabinet = ({ onOpenChat }) => {
           }`}
         >
           <PlusCircle className="w-4 h-4" />
-          <span>Yangi yuk qo‘shish</span>
+          <span>{t('brAddOrder')}</span>
         </button>
 
         <button
@@ -323,7 +325,7 @@ export const BrokerCabinet = ({ onOpenChat }) => {
           }`}
         >
           <Globe2 className="w-4 h-4" />
-          <span>Boshqa brokerlar e’lonlari</span>
+          <span>{t('brOtherBrokers')}</span>
         </button>
       </div>
 
@@ -684,7 +686,7 @@ export const BrokerCabinet = ({ onOpenChat }) => {
                         className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Users className="w-3.5 h-3.5" />
-                        <span>Haydovchi takliflari ({ord.bids_count || 0})</span>
+                        <span>{t('brBidsBtn')} ({ord.bids_count || 0})</span>
                       </button>
 
                       {(ord.status === 'assigned' || ord.status === 'completed') && (
@@ -693,7 +695,7 @@ export const BrokerCabinet = ({ onOpenChat }) => {
                           className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>Kelishuv qaydnomasi ({ord.agreement_code || `#${ord.id}`})</span>
+                          <span>{t('brAgreementBtn')} ({ord.agreement_code || `#${ord.id}`})</span>
                         </button>
                       )}
 
@@ -703,7 +705,7 @@ export const BrokerCabinet = ({ onOpenChat }) => {
                           className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-purple-600 hover:bg-purple-700 text-white flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Yetkazildi (Yakunlash)</span>
+                          <span>{t('brCompleteBtn')}</span>
                         </button>
                       )}
 
@@ -737,12 +739,12 @@ export const BrokerCabinet = ({ onOpenChat }) => {
                           {isActive ? (
                             <>
                               <XCircle className="w-3.5 h-3.5" />
-                              <span>✓ Yuk topildi (Yopish)</span>
+                              <span>{t('brCloseBtn')}</span>
                             </>
                           ) : (
                             <>
                               <CheckCircle className="w-3.5 h-3.5" />
-                              <span>Qaytadan faollashtirish</span>
+                              <span>{t('brReactivateBtn')}</span>
                             </>
                           )}
                         </button>
