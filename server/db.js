@@ -6,9 +6,13 @@ let db;
 if (process.env.DATABASE_URL) {
   // ── POSTGRESQL (Neon.tech / Render) ──────────────────────────
   const { Pool } = require('pg');
+  const useSsl = process.env.DATABASE_SSL !== 'false';
+  const sslConfig = useSsl
+    ? { rejectUnauthorized: process.env.PG_SSL_REJECT_UNAUTHORIZED !== 'false' }
+    : false;
   const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
-    ssl: { rejectUnauthorized: false },
+    ssl: sslConfig,
     max: 10,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
@@ -17,17 +21,19 @@ if (process.env.DATABASE_URL) {
     console.error('[PG POOL ERROR]', err.message);
   });
 
-  const query = async (sql, params = []) => {
+  const convertSql = (sql) => {
     let i = 0;
-    const pgSql = sql.replace(/\?/g, () => `$${++i}`);
-    const res = await pool.query(pgSql, params);
+    return sql.replace(/\?/g, () => `$${++i}`);
+  };
+
+  const query = async (sql, params = []) => {
+    const res = await pool.query(convertSql(sql), params);
     return res.rows;
   };
 
   const run = async (sql, params = []) => {
-    let i = 0;
-    const pgSql = sql.replace(/\?/g, () => `$${++i}`);
-    const returning = pgSql.trim().toUpperCase().startsWith('INSERT')
+    const pgSql = convertSql(sql);
+    const returning = pgSql.trim().toUpperCase().startsWith('INSERT') && !pgSql.toUpperCase().includes('RETURNING')
       ? ' RETURNING id'
       : '';
     const res = await pool.query(pgSql + returning, params);
@@ -37,6 +43,33 @@ if (process.env.DATABASE_URL) {
   const get = async (sql, params = []) => {
     const rows = await query(sql, params);
     return rows[0] || null;
+  };
+
+  const transaction = async (fn) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const tx = {
+        query: async (sql, params = []) => (await client.query(convertSql(sql), params)).rows,
+        run: async (sql, params = []) => {
+          const pgSql = convertSql(sql);
+          const returning = pgSql.trim().toUpperCase().startsWith('INSERT') && !pgSql.toUpperCase().includes('RETURNING')
+            ? ' RETURNING id'
+            : '';
+          const res = await client.query(pgSql + returning, params);
+          return { id: res.rows[0]?.id, changes: res.rowCount };
+        },
+        get: async (sql, params = []) => (await client.query(convertSql(sql), params)).rows[0] || null,
+      };
+      const result = await fn(tx);
+      await client.query('COMMIT');
+      return result;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
   };
 
   const initDB = async () => {
@@ -260,6 +293,16 @@ if (process.env.DATABASE_URL) {
     `);
 
     await pool.query(`
+      CREATE TABLE IF NOT EXISTS order_phone_views (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        order_id INTEGER NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE(user_id, order_id)
+      )
+    `);
+
+    await pool.query(`
       INSERT INTO settings (key, value) VALUES ('support_phone', '+998 71 200 45 45')
       ON CONFLICT (key) DO NOTHING
     `);
@@ -275,7 +318,7 @@ if (process.env.DATABASE_URL) {
     console.log('✅ PostgreSQL baza ulandi va jadvallar tayyor');
   };
 
-  db = { query, run, get, initDB, pool };
+  db = { query, run, get, transaction, initDB, pool };
 } else {
   // ── SQLITE3 (lokal ishlab chiqish uchun) ─────────────────────
   const sqlite3 = require('sqlite3').verbose();
@@ -300,6 +343,24 @@ if (process.env.DATABASE_URL) {
     new Promise((resolve, reject) =>
       sqliteDb.get(sql, params, (err, row) => (err ? reject(err) : resolve(row)))
     );
+
+  // SQLite da atomar tranzaksiya (serialize + BEGIN IMMEDIATE)
+  let sqliteTxQueue = Promise.resolve();
+  const transaction = (fn) => {
+    const task = sqliteTxQueue.then(async () => {
+      await run('BEGIN IMMEDIATE');
+      try {
+        const result = await fn({ query, run, get });
+        await run('COMMIT');
+        return result;
+      } catch (err) {
+        await run('ROLLBACK').catch(() => {});
+        throw err;
+      }
+    });
+    sqliteTxQueue = task.catch(() => {});
+    return task;
+  };
 
   const ensureSqliteCol = async (table, colDef) => {
     const colName = colDef.split(' ')[0];
@@ -523,6 +584,16 @@ if (process.env.DATABASE_URL) {
       )
     `);
 
+    await run(`
+      CREATE TABLE IF NOT EXISTS order_phone_views (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        order_id INTEGER NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_id, order_id)
+      )
+    `);
+
     const sp = await get(`SELECT value FROM settings WHERE key = 'support_phone'`);
     if (!sp) {
       await run(`INSERT INTO settings (key, value) VALUES ('support_phone', '+998 71 200 45 45')`);
@@ -539,7 +610,7 @@ if (process.env.DATABASE_URL) {
     console.log('✅ SQLite baza tayyor');
   };
 
-  db = { query, run, get, initDB };
+  db = { query, run, get, transaction, initDB };
 }
 
 module.exports = db;

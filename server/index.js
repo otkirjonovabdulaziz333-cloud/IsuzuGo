@@ -6,7 +6,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 require('dotenv').config();
 
-const { query, run, get, initDB } = require('./db');
+const { query, run, get, transaction, initDB } = require('./db');
 const { sendOtpEmail } = require('./mailer');
 const {
   isTelegramConfigured,
@@ -17,9 +17,20 @@ const {
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(64).toString('hex');
 
-app.set('trust proxy', 1);
+// XAVFSIZLIK: JWT_SECRET .env dan majburiy o'qiladi (random fallback yo'q!)
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  console.error('\n❌ XATO: .env faylida JWT_SECRET ko\'rsatilmagan yoki juda qisqa (kamida 32 belgi)! Server to\'xtatildi.');
+  process.exit(1);
+}
+
+// TRUST_PROXY: default false; Nginx/Render ortida .env da TRUST_PROXY=1 qilinadi
+const rawTrustProxy = process.env.TRUST_PROXY;
+let trustProxyValue = false;
+if (rawTrustProxy === 'true') trustProxyValue = true;
+else if (rawTrustProxy && /^\d+$/.test(rawTrustProxy.trim())) trustProxyValue = parseInt(rawTrustProxy.trim(), 10);
+app.set('trust proxy', trustProxyValue);
 app.disable('x-powered-by');
 
 const ADMIN_SECRET = process.env.ADMIN_SECRET;
@@ -233,41 +244,28 @@ app.post('/api/auth/send-otp', async (req, res) => {
     }
 
     const existingUser = await get('SELECT * FROM users WHERE phone = ?', [cleanPhone]);
+    let canProceed = true;
 
     if (!is_login && existingUser) {
-      return res.status(400).json({
-        error: 'Bu telefon raqam allaqachon ro\'yxatdan o\'tgan. "Kirish" bo\'limidan foydalaning.',
-        is_registered: true,
-      });
+      canProceed = false;
     }
 
-    if (!is_login && cleanEmail) {
+    if (canProceed && !is_login && cleanEmail) {
       const existingEmail = await get('SELECT * FROM users WHERE LOWER(email) = ?', [cleanEmail]);
       if (existingEmail) {
-        return res.status(400).json({
-          error: 'Bu Gmail manzil allaqachon boshqa hisobga ulangan! Bitta Gmail bilan faqat bitta hisob ochish mumkin.',
-          is_registered: true,
-        });
+        canProceed = false;
       }
     }
 
-    if (is_login && !existingUser) {
-      return res.status(400).json({
-        error: 'Bu raqam bilan hisob topilmadi. Avval ro\'yxatdan o\'ting.',
-        not_registered: true,
-      });
+    if (canProceed && is_login && !existingUser) {
+      canProceed = false;
     }
 
-    if (is_login && existingUser) {
+    if (canProceed && is_login && existingUser) {
       if (existingUser.is_blocked) {
-        return res.status(403).json({ error: 'Hisobingiz bloklangan' });
-      }
-      if (!useTelegram) {
-        if (!existingUser.email || existingUser.email.toLowerCase() !== cleanEmail) {
-          return res.status(400).json({
-            error: 'Ushbu telefon raqamiga bu Gmail manzil bog\'lanmagan!',
-          });
-        }
+        canProceed = false;
+      } else if (!useTelegram && (!existingUser.email || existingUser.email.toLowerCase() !== cleanEmail)) {
+        canProceed = false;
       }
     }
 
@@ -281,15 +279,26 @@ app.post('/api/auth/send-otp', async (req, res) => {
       return res.status(400).json({ error: 'Ism va familiyangizni to\'liq kiriting' });
     }
 
-    await run('UPDATE otp_codes SET is_used = 1 WHERE phone = ? AND is_used = 0', [cleanPhone]);
+    const neutralMsg = 'So\'rov qabul qilindi. Agar ma\'lumotlar to\'g\'ri bo\'lsa, tasdiqlash kodi yuborildi.';
 
-    const code = crypto.randomInt(100000, 1000000).toString();
-    const expiresAt = Date.now() + 5 * 60 * 1000;
+    if (canProceed) {
+      await run('UPDATE otp_codes SET is_used = 1 WHERE phone = ? AND is_used = 0', [cleanPhone]);
 
-    await run(
-      'INSERT INTO otp_codes (email, phone, code, role, full_name, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [cleanEmail || '', cleanPhone, code, targetRole, targetName || 'Foydalanuvchi', expiresAt]
-    );
+      const code = crypto.randomInt(100000, 1000000).toString();
+      const expiresAt = Date.now() + 5 * 60 * 1000;
+
+      await run(
+        'INSERT INTO otp_codes (email, phone, code, role, full_name, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [cleanEmail || '', cleanPhone, code, targetRole, targetName || 'Foydalanuvchi', expiresAt]
+      );
+
+      if (!useTelegram) {
+        const emailRes = await sendOtpEmail(cleanEmail, code, targetName);
+        if (!emailRes.success) {
+          console.error('sendOtpEmail failed:', emailRes.error);
+        }
+      }
+    }
 
     if (useTelegram) {
       const phoneDigits = cleanPhone.replace('+', '');
@@ -299,21 +308,14 @@ app.post('/api/auth/send-otp', async (req, res) => {
         channel: 'telegram',
         sent_direct: false,
         telegram_bot_url: botUrl,
-        message: 'Telegram botni oching, START bosing va «📱 Telefon raqamimni tasdiqlash» tugmasini bosing!',
-      });
-    }
-
-    const emailRes = await sendOtpEmail(cleanEmail, code, targetName);
-    if (!emailRes.success) {
-      return res.status(500).json({
-        error: 'Gmailga tasdiqlash kodini yuborib bo\'lmadi. Keyinroq urinib ko\'ring.',
+        message: neutralMsg,
       });
     }
 
     res.json({
       success: true,
       channel: 'gmail',
-      message: `Tasdiqlash kodi ${cleanEmail} manziliga yuborildi`,
+      message: neutralMsg,
     });
   } catch (err) {
     console.error('send-otp error:', err);
@@ -637,11 +639,58 @@ app.get('/api/orders/:id/phone', authenticate, async (req, res) => {
     const order = await get('SELECT * FROM orders WHERE id = ?', [orderId]);
     if (!order) return res.status(404).json({ error: 'E\'lon topilmadi' });
 
-    if (req.user.role !== 'carrier' && req.user.role !== 'admin') {
+    const isOwnerOrAdmin = req.user.id === order.broker_id || req.user.role === 'admin';
+    if (!isOwnerOrAdmin && req.user.role !== 'carrier') {
       return res.status(403).json({ error: 'Faqat haydovchilar raqamni ko\'ra oladi' });
     }
-    res.json({ contact_phone: order.contact_phone });
-  } catch {
+
+    // E'lon egasi yoki admin o'z raqamini/e'lonni ochganda kalit yechilmaydi
+    if (isOwnerOrAdmin) {
+      return res.json({ contact_phone: order.contact_phone });
+    }
+
+    // Atomar tranzaksiya: bir xil e'lon qayta ochilsa 2 marta yechilmaydi, aks holda keys_balance >= 1 bo'lsa 1 ta yechiladi
+    const txResult = await transaction(async (tx) => {
+      const viewed = await tx.get(
+        'SELECT id FROM order_phone_views WHERE user_id = ? AND order_id = ?',
+        [req.user.id, orderId]
+      );
+      if (viewed) {
+        const uRow = await tx.get('SELECT keys_balance FROM users WHERE id = ?', [req.user.id]);
+        return { ok: true, already_viewed: true, keys_balance: Number(uRow?.keys_balance || 0) };
+      }
+
+      const upd = await tx.run(
+        'UPDATE users SET keys_balance = keys_balance - 1 WHERE id = ? AND keys_balance >= 1',
+        [req.user.id]
+      );
+      if (!upd.changes) {
+        return { ok: false, status: 402 };
+      }
+
+      await tx.run(
+        'INSERT INTO order_phone_views (user_id, order_id) VALUES (?, ?)',
+        [req.user.id, orderId]
+      );
+
+      const uRow = await tx.get('SELECT keys_balance FROM users WHERE id = ?', [req.user.id]);
+      return { ok: true, already_viewed: false, keys_balance: Number(uRow?.keys_balance || 0) };
+    });
+
+    if (!txResult.ok) {
+      return res.status(402).json({
+        error: 'Hisobingizda yetarli Key (kalit) mavjud emas',
+        needs_recharge: true,
+      });
+    }
+
+    res.json({
+      contact_phone: order.contact_phone,
+      keys_balance: txResult.keys_balance,
+      already_viewed: txResult.already_viewed,
+    });
+  } catch (err) {
+    console.error('phone reveal error:', err);
     res.status(500).json({ error: 'Server xatosi' });
   }
 });
@@ -1058,10 +1107,25 @@ app.get('/api/users/:id/trust', optionalAuth, async (req, res) => {
     if (!Number.isInteger(userId)) return res.status(400).json({ error: 'Noto\'g\'ri ID' });
 
     const u = await get(
-      'SELECT id, full_name, role, truck_model, truck_plate, truck_capacity, doc_status, doc_info, rating_avg, rating_count, is_blocked, created_at FROM users WHERE id = ?',
+      'SELECT id, full_name, role, truck_model, truck_capacity, doc_status, doc_info, license_info, rating_avg, rating_count, is_blocked, created_at FROM users WHERE id = ?',
       [userId]
     );
     if (!u) return res.status(404).json({ error: 'Foydalanuvchi topilmadi' });
+
+    const isOwner = Boolean(req.user && req.user.id === userId);
+    const isAdmin = Boolean(req.user && req.user.role === 'admin');
+    let hasActiveDeal = false;
+    if (req.user && !isOwner && !isAdmin) {
+      const activeOrder = await get(
+        `SELECT id FROM orders
+         WHERE status IN ('assigned', 'completed')
+           AND ((broker_id = ? AND assigned_carrier_id = ?) OR (broker_id = ? AND assigned_carrier_id = ?))
+         LIMIT 1`,
+        [req.user.id, userId, userId, req.user.id]
+      );
+      hasActiveDeal = Boolean(activeOrder);
+    }
+    const canViewSensitiveDocs = isOwner || isAdmin || hasActiveDeal;
 
     const repRow = await get('SELECT COUNT(*) as cnt FROM reports WHERE target_user_id = ? AND status = \'open\'', [userId]);
     const openReports = Number(repRow?.cnt || 0);
@@ -1076,13 +1140,28 @@ app.get('/api/users/:id/trust', optionalAuth, async (req, res) => {
       isBlockedByMe = Boolean(b);
     }
 
+    const publicUser = {
+      id: u.id,
+      full_name: u.full_name,
+      role: u.role,
+      truck_model: u.truck_model || '',
+      truck_capacity: u.truck_capacity || '',
+      doc_status: u.doc_status || 'none',
+      rating_avg: Number(u.rating_avg || 0),
+      rating_count: Number(u.rating_count || 0),
+      open_reports: openReports,
+      traffic_light: computeTrafficLight({ ...u, open_reports: openReports }),
+      is_blocked_by_me: isBlockedByMe,
+      created_at: u.created_at,
+    };
+
+    if (canViewSensitiveDocs) {
+      publicUser.doc_info = u.doc_info || '';
+      publicUser.license_info = u.license_info || '';
+    }
+
     res.json({
-      user: {
-        ...u,
-        open_reports: openReports,
-        traffic_light: computeTrafficLight({ ...u, open_reports: openReports }),
-        is_blocked_by_me: isBlockedByMe,
-      },
+      user: publicUser,
       reviews,
     });
   } catch (err) {

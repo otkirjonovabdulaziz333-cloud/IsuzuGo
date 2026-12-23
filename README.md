@@ -14,15 +14,16 @@ Sayt: **http://localhost:5000**
 
 ---
 
-## 🔐 1. Admin Paroli va 100% Maxfiylik
+## 🔐 1. Admin Paroli, JWT va 100% Maxfiylik
 
-Admin paroli sayt kodida yoki bazada ochiq turmaydi! U faqat `.env` faylida saqlanadi:
-```env
-ADMIN_SECRET="IsuzuGo2026_SuperAdminSecret_X7788"
+Barcha maxfiy kalitlar va parollar sayt kodida yoki bazada ochiq turmaydi! Ular faqat `.env` faylida saqlanadi. Boshlash uchun `.env.example` faylidan nusxa oling (`.env`) va o'z kuchli qiymatlaringizni kiriting:
+```bash
+cp .env.example .env
 ```
+- **JWT_SECRET** (kamida 32 belgi) va **ADMIN_SECRET** majburiy bo'lib, ko'rsatilmasa server ishga tushmaydi.
 - **Timing attack himoyasi:** `crypto.timingSafeEqual` orqali taqqoslanadi.
 - **Brute-force (parol terish) himoyasi:** 5 marta xato kiritilsa, shu IP manzil avtomatik **15 daqiqaga bloklanadi**.
-- Parolni xohlagan paytingizda `.env` faylidan o'zingizga yoqqan istalgan kuchli parolga o'zgartirishingiz mumkin.
+- Parolni `.env` faylidan yoki Admin Panel → Sozlamalar bo'limidan o'zgartirishingiz mumkin.
 
 ---
 
