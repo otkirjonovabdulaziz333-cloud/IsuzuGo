@@ -244,20 +244,26 @@ app.post('/api/auth/send-otp', async (req, res) => {
     }
 
     const existingUser = await get('SELECT * FROM users WHERE phone = ?', [cleanPhone]);
-    let canProceed = true;
 
+    // 2-marta ro'yxatdan o'tishga urinsa — tasdiqlash oynasiga o'tkazmay darhol Kirishga yo'naltiramiz
     if (!is_login && existingUser) {
-      canProceed = false;
+      return res.status(400).json({
+        error: 'Bu telefon raqam allaqachon ro\'yxatdan o\'tgan! Iltimos, "Kirish" bo\'limidan kiring.',
+      });
     }
 
-    if (canProceed && !is_login && cleanEmail) {
+    let canProceed = true;
+
+    if (!is_login && cleanEmail) {
       const existingEmail = await get('SELECT * FROM users WHERE LOWER(email) = ?', [cleanEmail]);
       if (existingEmail) {
-        canProceed = false;
+        return res.status(400).json({
+          error: 'Bu Gmail manzil allaqachon boshqa hisobga ulangan!',
+        });
       }
     }
 
-    if (canProceed && is_login && !existingUser) {
+    if (is_login && !existingUser) {
       canProceed = false;
     }
 
@@ -286,11 +292,28 @@ app.post('/api/auth/send-otp', async (req, res) => {
 
       const code = crypto.randomInt(100000, 1000000).toString();
       const expiresAt = Date.now() + 5 * 60 * 1000;
+      const verifiedTgChatId = (useTelegram && existingUser?.telegram_chat_id) ? existingUser.telegram_chat_id : '';
 
       await run(
         'INSERT INTO otp_codes (email, phone, code, role, full_name, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [cleanEmail || '', cleanPhone, code, targetRole, targetName || 'Foydalanuvchi', expiresAt]
+        [verifiedTgChatId ? `tg:${verifiedTgChatId}` : (cleanEmail || ''), cleanPhone, code, targetRole, targetName || 'Foydalanuvchi', expiresAt]
       );
+
+      // Agar foydalanuvchi avval Telegramda START + raqamini tasdiqlagan bo'lsa -> to'g'ridan-to'g'ri kod yuboramiz!
+      if (useTelegram && verifiedTgChatId) {
+        const sentDirect = await sendTelegramMessage(
+          verifiedTgChatId,
+          `🚛 <b>IsuzuGo</b> kirish kodingiz:\n\n🔐 <code>${code}</code>\n\n⏳ Kod 5 daqiqa amal qiladi. Hech kimga bermang!`
+        );
+        if (sentDirect) {
+          return res.json({
+            success: true,
+            channel: 'telegram',
+            sent_direct: true,
+            message: 'Tasdiqlash kodi Telegramingizga yuborildi!',
+          });
+        }
+      }
 
       if (!useTelegram) {
         const emailRes = await sendOtpEmail(cleanEmail, code, targetName);

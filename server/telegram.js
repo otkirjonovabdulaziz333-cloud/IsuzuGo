@@ -1,4 +1,4 @@
-// telegram.js — Telegram Bot orqali 100% xavfsiz OTP (HAR DOIM haqiqiy kontakt raqami tekshiriladi!)
+// telegram.js — Telegram Bot orqali xavfsiz OTP (dublikatsiz va qayta tasdiqlashsiz)
 require('dotenv').config();
 const { get, run } = require('./db');
 
@@ -9,6 +9,8 @@ const isTelegramConfigured = () => Boolean(BOT_TOKEN && BOT_USERNAME);
 
 // chatId -> { phone, expiresAt }
 const pendingTgAuth = new Map();
+const processedUpdateIds = new Set();
+const deliveredOtpIds = new Set();
 
 const normalizeTgPhone = (raw) => {
   if (!raw) return '';
@@ -50,6 +52,10 @@ const deliverOtpToChat = async (chatId, cleanPhone) => {
   );
 
   if (otp) {
+    if (deliveredOtpIds.has(`${chatId}:${otp.id}`)) return;
+    deliveredOtpIds.add(`${chatId}:${otp.id}`);
+    if (deliveredOtpIds.size > 5000) deliveredOtpIds.clear();
+
     await sendTelegramMessage(
       chatId,
       `🚛 <b>IsuzuGo</b> tasdiqlash kodingiz:\n\n🔐 <code>${otp.code}</code>\n\n⏳ Kod 5 daqiqa amal qiladi. Hech kimga bermang!`,
@@ -58,22 +64,27 @@ const deliverOtpToChat = async (chatId, cleanPhone) => {
   } else {
     await sendTelegramMessage(
       chatId,
-      `✅ Raqamingiz tasdiqlandi: <code>${cleanPhone}</code>\n\nEndi saytda shu raqamni kiritib "Tasdiqlash kodini olish" tugmasini bosing — kod shu yerga keladi.`,
+      `✅ Raqamingiz tasdiqlandi: <code>${cleanPhone}</code>\n\nEndi saytda shu raqamni kiritib "Tasdiqlash kodini olish" tugmasini bosing — kod darhol shu yerga keladi.`,
       { reply_markup: { remove_keyboard: true } }
     );
   }
 };
 
 let lastUpdateId = 0;
+let pollingStarted = false;
+
 const startTelegramPolling = () => {
   if (!isTelegramConfigured()) {
     console.log('ℹ️  Telegram OTP o\'chirilgan (.env da TELEGRAM_BOT_TOKEN yo\'q)');
     return;
   }
+  if (pollingStarted) return;
+  pollingStarted = true;
 
-  console.log(`🤖 Telegram OTP Bot faol (Qat'iy kontakt tekshiruvi): @${BOT_USERNAME}`);
+  console.log(`🤖 Telegram OTP Bot faol: @${BOT_USERNAME}`);
 
   const poll = async () => {
+    let nextDelay = 1200;
     try {
       const data = await tgApi('getUpdates', {
         offset: lastUpdateId + 1,
@@ -81,11 +92,25 @@ const startTelegramPolling = () => {
         allowed_updates: ['message'],
       });
 
-      if (data?.ok && Array.isArray(data.result)) {
+      if (data && !data.ok && data.error_code === 409) {
+        // Boshqa instance deploy paytida polling qilayotgan bo'lsa biroz kutamiz
+        nextDelay = 5000;
+      } else if (data?.ok && Array.isArray(data.result)) {
         for (const upd of data.result) {
+          if (upd.update_id <= lastUpdateId || processedUpdateIds.has(upd.update_id)) {
+            continue;
+          }
           lastUpdateId = upd.update_id;
+          processedUpdateIds.add(upd.update_id);
+          if (processedUpdateIds.size > 5000) processedUpdateIds.clear();
+
           const msg = upd.message;
           if (!msg) continue;
+
+          // Eski (90 soniyadan oldingi) xabarlarni qayta ishlamaymiz
+          if (msg.date && (Date.now() / 1000 - msg.date) > 90) {
+            continue;
+          }
 
           const chatId = String(msg.chat.id);
           const fromUserId = msg.from?.id;
@@ -123,7 +148,6 @@ const startTelegramPolling = () => {
               continue;
             }
 
-            // Bitta Telegram hisobi boshqa telefon raqamiga ulangan bo'lsa bloklash
             const boundOther = await get(
               'SELECT phone FROM users WHERE telegram_chat_id = ? AND phone != ?',
               [chatId, contactPhone]
@@ -138,7 +162,6 @@ const startTelegramPolling = () => {
               continue;
             }
 
-            // 100% tasdiqlandi!
             await run('UPDATE users SET telegram_chat_id = ? WHERE phone = ?', [chatId, contactPhone]).catch(() => {});
             await run('UPDATE otp_codes SET email = ? WHERE phone = ? AND is_used = 0', [`tg:${chatId}`, contactPhone]).catch(() => {});
             pendingTgAuth.delete(chatId);
@@ -151,10 +174,36 @@ const startTelegramPolling = () => {
           const text = msg.text.trim();
 
           // 2) Deep link: /start otp_998901234567
-          // HAR DOIM haqiqiy kontakt tugmasi orqali tekshiramiz — eski/soxta chatId ga hech qachon ishonmaymiz!
           const match = text.match(/^\/start\s+otp_(\d{9,15})$/);
           if (match) {
             const requestedPhone = `+${match[1]}`;
+
+            // Agar shu chatId allaqachon aynan shu raqam bilan tasdiqlangan bo'lsa -> qayta kontakt so'ramaymiz!
+            const verifiedUser = await get(
+              'SELECT id FROM users WHERE phone = ? AND telegram_chat_id = ?',
+              [requestedPhone, chatId]
+            );
+            if (verifiedUser) {
+              await run('UPDATE otp_codes SET email = ? WHERE phone = ? AND is_used = 0', [`tg:${chatId}`, requestedPhone]).catch(() => {});
+              await deliverOtpToChat(chatId, requestedPhone);
+              continue;
+            }
+
+            // Agar shu Telegram akkaunt boshqa raqam bilan allaqachon ro'yxatdan o'tgan bo'lsa
+            const boundOther = await get(
+              'SELECT phone FROM users WHERE telegram_chat_id = ? AND phone != ?',
+              [chatId, requestedPhone]
+            );
+            if (boundOther) {
+              await sendTelegramMessage(
+                chatId,
+                `❌ Bu Telegram hisobi allaqachon <code>${boundOther.phone}</code> raqamiga ulangan! Saytda «Kirish» bo‘limidan shu raqam bilan kiring.`,
+                { reply_markup: { remove_keyboard: true } }
+              );
+              continue;
+            }
+
+            // Faqat yangi (tasdiqlanmagan) foydalanuvchidan kontakt so'raymiz
             pendingTgAuth.set(chatId, {
               phone: requestedPhone,
               expiresAt: Date.now() + 5 * 60 * 1000,
@@ -181,9 +230,9 @@ const startTelegramPolling = () => {
         }
       }
     } catch (e) {
-      // silent retry
+      nextDelay = 3000;
     }
-    setTimeout(poll, 1500);
+    setTimeout(poll, nextDelay);
   };
 
   poll();

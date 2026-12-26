@@ -26,6 +26,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
   // OTP
   const [otpCode, setOtpCode] = useState('');
   const [telegramBotUrl, setTelegramBotUrl] = useState('');
+  const [sentDirect, setSentDirect] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
 
   const [loading, setLoading] = useState(false);
@@ -44,6 +45,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
       setShowAdminPass(false);
       setOtpCode('');
       setTelegramBotUrl('');
+      setSentDirect(false);
       setError('');
       setSuccessMsg('');
       fetch('/api/auth/channels')
@@ -101,6 +103,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
       if (!res.ok) throw new Error(data.error || 'Xatolik yuz berdi');
 
       setTelegramBotUrl(data.telegram_bot_url || '');
+      setSentDirect(Boolean(data.sent_direct));
       setSuccessMsg(data.message);
       setStep(2);
     } catch (err) {
@@ -433,7 +436,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
           ) : (
             /* STEP 2: OTP kiritish */
             <form onSubmit={handleVerifyOtp} className="space-y-4">
-              {telegramBotUrl && (
+              {telegramBotUrl && !sentDirect && (
                 <a
                   href={telegramBotUrl}
                   target="_blank"
