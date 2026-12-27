@@ -154,8 +154,6 @@ export const BrokerCabinet = ({ onOpenChat }) => {
     } catch (e) { alert(e.message); }
   };
 
-  const regionNames = Object.keys(REGIONS_DATA);
-
   // Fetch my orders
   const loadMyOrders = async () => {
     if (!token) return;
