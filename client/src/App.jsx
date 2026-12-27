@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Component, useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider, useLang } from './context/LanguageContext';
 import { Navbar } from './components/Navbar';
@@ -9,7 +9,42 @@ import { AdminPanel } from './components/AdminPanel';
 import { GuideModal } from './components/GuideModal';
 import { ProfileModal } from './components/ProfileModal';
 import { ChatModal } from './components/ChatModal';
-import { Truck, BookOpen } from 'lucide-react';
+import { Truck, BookOpen, Download, X, Smartphone, RotateCw } from 'lucide-react';
+
+class ErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-lg p-6 max-w-sm w-full text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center mx-auto">
+              <Truck className="w-6 h-6" />
+            </div>
+            <h2 className="text-base font-black text-slate-900">IsuzuGo</h2>
+            <p className="text-xs text-slate-500">
+              Sahifa yangilandi. Davom etish uchun quyidagi tugmani bosing.
+            </p>
+            <button
+              onClick={() => window.location.reload()}
+              className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <RotateCw className="w-4 h-4" />
+              <span>Sahifani yangilash</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const MainContent = () => {
   const { user, loading } = useAuth();
@@ -22,6 +57,43 @@ const MainContent = () => {
   const [chatOpen, setChatOpen] = useState(false);
   const [chatTarget, setChatTarget] = useState(null);
   const [view, setView] = useState('home');
+
+  const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [isInstalled, setIsInstalled] = useState(() =>
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator?.standalone === true)
+  );
+
+  useEffect(() => {
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    const onInstalled = () => {
+      setIsInstalled(true);
+      setDeferredPrompt(null);
+      setInstallModalOpen(false);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      try {
+        const choice = await deferredPrompt.userChoice;
+        if (choice?.outcome === 'accepted') setDeferredPrompt(null);
+      } catch {}
+    } else {
+      setInstallModalOpen(true);
+    }
+  };
 
   const openChat = (target = null) => {
     if (!user) {
@@ -56,6 +128,8 @@ const MainContent = () => {
           onOpenGuide={() => setGuideOpen(true)}
           onOpenProfile={() => setProfileOpen(true)}
           onOpenChat={() => openChat(null)}
+          onInstallApp={handleInstallApp}
+          showInstallBtn={!isInstalled}
           currentView={view}
           setView={setView}
         />
@@ -134,16 +208,60 @@ const MainContent = () => {
       <GuideModal isOpen={guideOpen} onClose={() => setGuideOpen(false)} />
       <ProfileModal isOpen={profileOpen} onClose={() => setProfileOpen(false)} />
       <ChatModal isOpen={chatOpen} onClose={() => setChatOpen(false)} initialChat={chatTarget} />
+
+      {/* PWA Install Guide Modal */}
+      {installModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden">
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-600 p-5 text-white flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <img src="/icon.svg" alt="IsuzuGo" className="w-11 h-11 rounded-2xl shadow-md bg-white/10" />
+                <div>
+                  <h3 className="font-black text-base">{t('installTitle')}</h3>
+                  <p className="text-[11px] text-blue-100 mt-0.5">{t('installSub')}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setInstallModalOpen(false)}
+                className="p-1.5 rounded-xl bg-white/15 hover:bg-white/25 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs text-slate-700">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5">
+                <Smartphone className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{t('installAndroid')}</span>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5">
+                <Download className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                <span>{t('installIos')}</span>
+              </div>
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-medium">
+                {t('installTgNote')}
+              </div>
+              <button
+                onClick={() => setInstallModalOpen(false)}
+                className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-sm cursor-pointer"
+              >
+                {t('installClose')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
 export default function App() {
   return (
-    <LanguageProvider>
-      <AuthProvider>
-        <MainContent />
-      </AuthProvider>
-    </LanguageProvider>
+    <ErrorBoundary>
+      <LanguageProvider>
+        <AuthProvider>
+          <MainContent />
+        </AuthProvider>
+      </LanguageProvider>
+    </ErrorBoundary>
   );
 }

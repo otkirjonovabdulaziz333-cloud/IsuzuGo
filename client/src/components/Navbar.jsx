@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LanguageContext';
-import { Truck, LogOut, ShieldCheck, Menu, X, BookOpen, UserCheck, MessageCircle } from 'lucide-react';
+import { Truck, LogOut, ShieldCheck, Menu, X, BookOpen, UserCheck, MessageCircle, Download } from 'lucide-react';
 
-export const Navbar = ({ onOpenAuth, onOpenGuide, onOpenProfile, onOpenChat, currentView, setView }) => {
+export const Navbar = ({ onOpenAuth, onOpenGuide, onOpenProfile, onOpenChat, onInstallApp, showInstallBtn = true, currentView, setView }) => {
   const { user, token, logout } = useAuth();
   const { lang, changeLang, t } = useLang();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -69,6 +69,17 @@ export const Navbar = ({ onOpenAuth, onOpenGuide, onOpenProfile, onOpenChat, cur
           {/* Desktop Nav */}
           <div className="hidden md:flex items-center gap-3">
             <LangButtons />
+
+            {showInstallBtn && (
+              <button
+                onClick={onInstallApp}
+                title={t('installTitle')}
+                className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-1.5 rounded-lg transition-all cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>{t('installApp')}</span>
+              </button>
+            )}
 
             <button
               onClick={onOpenGuide}
@@ -157,6 +168,15 @@ export const Navbar = ({ onOpenAuth, onOpenGuide, onOpenProfile, onOpenChat, cur
 
           {/* Mobile controls */}
           <div className="flex md:hidden items-center gap-1.5">
+            {showInstallBtn && (
+              <button
+                onClick={onInstallApp}
+                title={t('installTitle')}
+                className="p-2 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+            )}
             {user && user.role !== 'admin' && (
               <button
                 onClick={onOpenChat}

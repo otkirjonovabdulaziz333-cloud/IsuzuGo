@@ -1,6 +1,13 @@
 {
   "brandSub": "Xalqaro Yuk Portali",
   "guide": "Qo'llanma",
+  "installApp": "Yuklash",
+  "installTitle": "IsuzuGo ilovasini o'rnatish",
+  "installSub": "Asosiy ekranga qo'shing — xuddi mobil ilova kabi 1 bosishda ochiladi!",
+  "installAndroid": "Android (Chrome): Yuqori o'ngdagi ⋮ menyusini bosing → \"Ilovani o'rnatish\" yoki \"Asosiy ekranga qo'shish\" ni tanlang.",
+  "installIos": "iPhone (Safari): Pastdagi Ulashish (⬆) tugmasini bosing → \"Asosiy ekranga\" (Add to Home Screen) ni tanlang.",
+  "installTgNote": "Telegram ichida ochgan bo'lsangiz: o'ng tepadan ⋮ → \"Brauzerda ochish\" (Open in Browser) ni bosing, so'ng o'rnating.",
+  "installClose": "Tushunarli",
   "profile": "Profil",
   "adminPanel": "Admin Panel",
   "login": "Kirish",

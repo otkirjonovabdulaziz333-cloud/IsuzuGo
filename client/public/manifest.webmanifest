@@ -1,0 +1,19 @@
+{
+  "name": "IsuzuGo — Xalqaro Yuk Portali",
+  "short_name": "IsuzuGo",
+  "description": "O'zbekiston va xalqaro yo'nalishlardagi yuk brokerlari va Isuzu haydovchilari portali",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#2563eb",
+  "background_color": "#f8fafc",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
