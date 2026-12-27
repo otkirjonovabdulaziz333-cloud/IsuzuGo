@@ -11,6 +11,8 @@ const { sendOtpEmail } = require('./mailer');
 const {
   isTelegramConfigured,
   BOT_USERNAME,
+  WEBHOOK_SECRET,
+  handleTelegramUpdate,
   sendDirectOtpToChat,
   getVerifiedChatIdForPhone,
   startTelegramPolling,
@@ -249,6 +251,15 @@ app.get('/api/auth/channels', (req, res) => {
     telegram: isTelegramConfigured(),
     telegram_bot: BOT_USERNAME || null,
   });
+});
+
+app.post('/api/telegram/webhook', async (req, res) => {
+  const tokenHeader = req.headers['x-telegram-bot-api-secret-token'];
+  if (WEBHOOK_SECRET && tokenHeader !== WEBHOOK_SECRET) {
+    return res.status(403).json({ ok: false });
+  }
+  res.json({ ok: true });
+  handleTelegramUpdate(req.body).catch((e) => console.error('[TG WEBHOOK ERROR]', e.message));
 });
 
 app.post('/api/auth/send-otp', async (req, res) => {

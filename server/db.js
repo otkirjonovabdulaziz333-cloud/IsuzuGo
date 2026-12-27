@@ -137,9 +137,11 @@ if (process.env.DATABASE_URL) {
         full_name TEXT NOT NULL,
         expires_at BIGINT NOT NULL,
         is_used INTEGER DEFAULT 0,
+        tg_sent INTEGER DEFAULT 0,
         created_at TIMESTAMPTZ DEFAULT NOW()
       )
     `);
+    await pool.query(`ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS tg_sent INTEGER DEFAULT 0`);
 
     await pool.query(`
       CREATE TABLE IF NOT EXISTS orders (
@@ -469,9 +471,11 @@ if (process.env.DATABASE_URL) {
         full_name TEXT NOT NULL,
         expires_at INTEGER NOT NULL,
         is_used INTEGER DEFAULT 0,
+        tg_sent INTEGER DEFAULT 0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
     `);
+    await ensureSqliteCol('otp_codes', 'tg_sent INTEGER DEFAULT 0');
 
     await run(`
       CREATE TABLE IF NOT EXISTS orders (
