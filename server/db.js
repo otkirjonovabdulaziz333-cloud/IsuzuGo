@@ -324,6 +324,14 @@ if (process.env.DATABASE_URL) {
     `);
 
     await pool.query(`
+      CREATE TABLE IF NOT EXISTS telegram_contacts (
+        phone TEXT PRIMARY KEY,
+        chat_id TEXT NOT NULL,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+
+    await pool.query(`
       CREATE TABLE IF NOT EXISTS order_phone_views (
         id SERIAL PRIMARY KEY,
         user_id INTEGER NOT NULL,
@@ -645,6 +653,14 @@ if (process.env.DATABASE_URL) {
       CREATE TABLE IF NOT EXISTS online_sessions (
         user_id INTEGER PRIMARY KEY,
         last_seen INTEGER DEFAULT (strftime('%s','now'))
+      )
+    `);
+
+    await run(`
+      CREATE TABLE IF NOT EXISTS telegram_contacts (
+        phone TEXT PRIMARY KEY,
+        chat_id TEXT NOT NULL,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
     `);
 

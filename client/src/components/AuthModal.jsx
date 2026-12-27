@@ -464,7 +464,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
                 </div>
                 <p className="text-[11px] text-slate-400 text-center mt-2">
                   {channel === 'telegram'
-                    ? t('authTgHint')
+                    ? (sentDirect ? t('authTgDirectHint') : t('authTgHint'))
                     : `${email} ${t('authGmailHint')}`}
                 </p>
               </div>

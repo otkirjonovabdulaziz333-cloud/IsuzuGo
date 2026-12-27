@@ -11,12 +11,23 @@ const isTelegramConfigured = () => Boolean(BOT_TOKEN && BOT_USERNAME);
 const pendingTgAuth = new Map();
 const processedUpdateIds = new Set();
 const deliveredOtpIds = new Set();
+const recentChatCommands = new Map(); // `${chatId}:${key}` -> timestamp
+const botBootSec = Math.floor(Date.now() / 1000);
 
 const normalizeTgPhone = (raw) => {
   if (!raw) return '';
   const digits = String(raw).replace(/[^\d]/g, '');
-  if (digits.startsWith('998') && digits.length === 12) return `+${digits}`;
-  return `+${digits}`;
+  return digits ? `+${digits}` : '';
+};
+
+const isDebounced = (chatId, key, windowMs = 3000) => {
+  const k = `${chatId}:${key}`;
+  const now = Date.now();
+  const prev = recentChatCommands.get(k) || 0;
+  if (now - prev < windowMs) return true;
+  recentChatCommands.set(k, now);
+  if (recentChatCommands.size > 2000) recentChatCommands.clear();
+  return false;
 };
 
 const tgApi = async (method, body = {}) => {
@@ -45,6 +56,41 @@ const sendTelegramMessage = async (chatId, text, extra = {}) => {
   }
 };
 
+const saveVerifiedTgContact = async (phone, chatId) => {
+  if (!phone || !chatId) return;
+  const existing = await get('SELECT phone FROM telegram_contacts WHERE phone = ?', [phone]).catch(() => null);
+  if (existing) {
+    await run('UPDATE telegram_contacts SET chat_id = ? WHERE phone = ?', [String(chatId), phone]).catch(() => {});
+  } else {
+    await run('INSERT INTO telegram_contacts (phone, chat_id) VALUES (?, ?)', [phone, String(chatId)]).catch(() => {});
+  }
+  await run('UPDATE users SET telegram_chat_id = ? WHERE phone = ?', [String(chatId), phone]).catch(() => {});
+};
+
+const getVerifiedChatIdForPhone = async (phone) => {
+  if (!phone) return '';
+  const userRow = await get('SELECT telegram_chat_id FROM users WHERE phone = ?', [phone]).catch(() => null);
+  if (userRow?.telegram_chat_id) return String(userRow.telegram_chat_id);
+  const contactRow = await get('SELECT chat_id FROM telegram_contacts WHERE phone = ?', [phone]).catch(() => null);
+  return contactRow?.chat_id ? String(contactRow.chat_id) : '';
+};
+
+const sendDirectOtpToChat = async (chatId, otpId, code) => {
+  if (!chatId || !otpId || !code) return false;
+  const key = `${chatId}:${otpId}`;
+  if (deliveredOtpIds.has(key)) return true;
+  deliveredOtpIds.add(key);
+  if (deliveredOtpIds.size > 5000) deliveredOtpIds.clear();
+
+  const ok = await sendTelegramMessage(
+    chatId,
+    `🚛 <b>IsuzuGo</b> tasdiqlash kodingiz:\n\n🔐 <code>${code}</code>\n\n⏳ Kod 5 daqiqa amal qiladi. Hech kimga bermang!`,
+    { reply_markup: { remove_keyboard: true } }
+  );
+  if (!ok) deliveredOtpIds.delete(key);
+  return ok;
+};
+
 const deliverOtpToChat = async (chatId, cleanPhone) => {
   const otp = await get(
     'SELECT * FROM otp_codes WHERE phone = ? AND is_used = 0 AND expires_at > ? ORDER BY id DESC LIMIT 1',
@@ -52,16 +98,11 @@ const deliverOtpToChat = async (chatId, cleanPhone) => {
   );
 
   if (otp) {
-    if (deliveredOtpIds.has(`${chatId}:${otp.id}`)) return;
-    deliveredOtpIds.add(`${chatId}:${otp.id}`);
-    if (deliveredOtpIds.size > 5000) deliveredOtpIds.clear();
-
-    await sendTelegramMessage(
-      chatId,
-      `🚛 <b>IsuzuGo</b> tasdiqlash kodingiz:\n\n🔐 <code>${otp.code}</code>\n\n⏳ Kod 5 daqiqa amal qiladi. Hech kimga bermang!`,
-      { reply_markup: { remove_keyboard: true } }
-    );
+    const key = `${chatId}:${otp.id}`;
+    if (deliveredOtpIds.has(key)) return;
+    await sendDirectOtpToChat(chatId, otp.id, otp.code);
   } else {
+    if (isDebounced(chatId, `verified:${cleanPhone}`, 5000)) return;
     await sendTelegramMessage(
       chatId,
       `✅ Raqamingiz tasdiqlandi: <code>${cleanPhone}</code>\n\nEndi saytda shu raqamni kiritib "Tasdiqlash kodini olish" tugmasini bosing — kod darhol shu yerga keladi.`,
@@ -72,6 +113,27 @@ const deliverOtpToChat = async (chatId, cleanPhone) => {
 
 let lastUpdateId = 0;
 let pollingStarted = false;
+
+const loadLastUpdateId = async () => {
+  try {
+    const row = await get("SELECT value FROM settings WHERE key = 'tg_last_update_id'");
+    if (row?.value) {
+      const parsed = parseInt(row.value, 10);
+      if (Number.isInteger(parsed) && parsed > lastUpdateId) lastUpdateId = parsed;
+    }
+  } catch {}
+};
+
+const saveLastUpdateId = async (id) => {
+  try {
+    const existing = await get("SELECT key FROM settings WHERE key = 'tg_last_update_id'");
+    if (existing) {
+      await run("UPDATE settings SET value = ? WHERE key = 'tg_last_update_id'", [String(id)]);
+    } else {
+      await run("INSERT INTO settings (key, value) VALUES ('tg_last_update_id', ?)", [String(id)]);
+    }
+  } catch {}
+};
 
 const startTelegramPolling = () => {
   if (!isTelegramConfigured()) {
@@ -86,6 +148,8 @@ const startTelegramPolling = () => {
   const poll = async () => {
     let nextDelay = 1200;
     try {
+      if (lastUpdateId === 0) await loadLastUpdateId();
+
       const data = await tgApi('getUpdates', {
         offset: lastUpdateId + 1,
         timeout: 20,
@@ -93,13 +157,14 @@ const startTelegramPolling = () => {
       });
 
       if (data && !data.ok && data.error_code === 409) {
-        // Boshqa instance deploy paytida polling qilayotgan bo'lsa biroz kutamiz
         nextDelay = 5000;
       } else if (data?.ok && Array.isArray(data.result)) {
+        let maxNewId = lastUpdateId;
         for (const upd of data.result) {
           if (upd.update_id <= lastUpdateId || processedUpdateIds.has(upd.update_id)) {
             continue;
           }
+          if (upd.update_id > maxNewId) maxNewId = upd.update_id;
           lastUpdateId = upd.update_id;
           processedUpdateIds.add(upd.update_id);
           if (processedUpdateIds.size > 5000) processedUpdateIds.clear();
@@ -107,8 +172,8 @@ const startTelegramPolling = () => {
           const msg = upd.message;
           if (!msg) continue;
 
-          // Eski (90 soniyadan oldingi) xabarlarni qayta ishlamaymiz
-          if (msg.date && (Date.now() / 1000 - msg.date) > 90) {
+          // Eski (bot yoqilishidan oldingi yoki 60s dan oldingi) xabarlarni o'tkazib yuboramiz
+          if (msg.date && (msg.date < botBootSec - 15 || (Date.now() / 1000 - msg.date) > 60)) {
             continue;
           }
 
@@ -117,6 +182,8 @@ const startTelegramPolling = () => {
 
           // 1) Foydalanuvchi haqiqiy Telegram kontaktini yuborganda
           if (msg.contact) {
+            if (isDebounced(chatId, 'contact', 2500)) continue;
+
             if (!msg.contact.user_id || msg.contact.user_id !== fromUserId) {
               await sendTelegramMessage(
                 chatId,
@@ -162,7 +229,7 @@ const startTelegramPolling = () => {
               continue;
             }
 
-            await run('UPDATE users SET telegram_chat_id = ? WHERE phone = ?', [chatId, contactPhone]).catch(() => {});
+            await saveVerifiedTgContact(contactPhone, chatId);
             await run('UPDATE otp_codes SET email = ? WHERE phone = ? AND is_used = 0', [`tg:${chatId}`, contactPhone]).catch(() => {});
             pendingTgAuth.delete(chatId);
 
@@ -174,16 +241,15 @@ const startTelegramPolling = () => {
           const text = msg.text.trim();
 
           // 2) Deep link: /start otp_998901234567
-          const match = text.match(/^\/start\s+otp_(\d{9,15})$/);
+          const match = text.match(/^\/start\s+otp_(\d{8,15})$/);
           if (match) {
             const requestedPhone = `+${match[1]}`;
+            if (isDebounced(chatId, `start:${requestedPhone}`, 3000)) continue;
 
             // Agar shu chatId allaqachon aynan shu raqam bilan tasdiqlangan bo'lsa -> qayta kontakt so'ramaymiz!
-            const verifiedUser = await get(
-              'SELECT id FROM users WHERE phone = ? AND telegram_chat_id = ?',
-              [requestedPhone, chatId]
-            );
-            if (verifiedUser) {
+            const knownChatId = await getVerifiedChatIdForPhone(requestedPhone);
+            if (knownChatId && knownChatId === chatId) {
+              await saveVerifiedTgContact(requestedPhone, chatId);
               await run('UPDATE otp_codes SET email = ? WHERE phone = ? AND is_used = 0', [`tg:${chatId}`, requestedPhone]).catch(() => {});
               await deliverOtpToChat(chatId, requestedPhone);
               continue;
@@ -221,12 +287,16 @@ const startTelegramPolling = () => {
               }
             );
           } else if (text === '/start') {
+            if (isDebounced(chatId, 'start_plain', 4000)) continue;
             await sendTelegramMessage(
               chatId,
               `🚛 <b>IsuzuGo</b> rasmiy boti.\nSaytdan kirishda "Telegram botdan kodni olish (START)" tugmasini bosing.`,
               { reply_markup: { remove_keyboard: true } }
             );
           }
+        }
+        if (maxNewId > 0) {
+          await saveLastUpdateId(maxNewId);
         }
       }
     } catch (e) {
@@ -242,5 +312,7 @@ module.exports = {
   isTelegramConfigured,
   BOT_USERNAME,
   sendTelegramMessage,
+  sendDirectOtpToChat,
+  getVerifiedChatIdForPhone,
   startTelegramPolling,
 };

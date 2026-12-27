@@ -81,15 +81,23 @@ export const BODY_TYPES_FILTER = [
   "Konteynerovoz"
 ];
 
-export const CURRENCIES = ['UZS', 'USD', 'RUB', 'KZT', 'KGS', 'TJS', 'TRY'];
+export const CURRENCIES = ['UZS', 'USD', 'RUB', 'KZT', 'KGS', 'TJS', 'TMT', 'TRY', 'CNY', 'AED', 'AZN', 'GEL', 'BYN', 'EUR'];
 
 export const COUNTRY_FLAGS = {
   UZ: '🇺🇿',
   KZ: '🇰🇿',
   KG: '🇰🇬',
   TJ: '🇹🇯',
+  TM: '🇹🇲',
   RU: '🇷🇺',
   TR: '🇹🇷',
+  CN: '🇨🇳',
+  AE: '🇦🇪',
+  IR: '🇮🇷',
+  AZ: '🇦🇿',
+  GE: '🇬🇪',
+  BY: '🇧🇾',
+  DE: '🇩🇪',
 };
 
 export const pickLangName = (item, lang = 'uz') => {

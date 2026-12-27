@@ -11,7 +11,8 @@ const { sendOtpEmail } = require('./mailer');
 const {
   isTelegramConfigured,
   BOT_USERNAME,
-  sendTelegramMessage,
+  sendDirectOtpToChat,
+  getVerifiedChatIdForPhone,
   startTelegramPolling,
 } = require('./telegram');
 
@@ -100,7 +101,15 @@ const PHONE_RULES = {
   '+7': /^\+7\d{10}$/,
   '+996': /^\+996\d{9}$/,
   '+992': /^\+992\d{9}$/,
+  '+993': /^\+993\d{8}$/,
   '+90': /^\+90\d{10}$/,
+  '+86': /^\+86\d{11}$/,
+  '+971': /^\+971\d{9}$/,
+  '+98': /^\+98\d{10}$/,
+  '+994': /^\+994\d{9}$/,
+  '+995': /^\+995\d{9}$/,
+  '+375': /^\+375\d{9}$/,
+  '+49': /^\+49\d{10,11}$/,
 };
 
 const normalizePhone = (raw, expectedPhoneCode = '') => {
@@ -319,25 +328,24 @@ app.post('/api/auth/send-otp', async (req, res) => {
 
       const code = crypto.randomInt(100000, 1000000).toString();
       const expiresAt = Date.now() + 5 * 60 * 1000;
-      const verifiedTgChatId = (useTelegram && existingUser?.telegram_chat_id) ? existingUser.telegram_chat_id : '';
+      const verifiedTgChatId = useTelegram
+        ? (existingUser?.telegram_chat_id || await getVerifiedChatIdForPhone(cleanPhone))
+        : '';
 
-      await run(
+      const otpInsert = await run(
         'INSERT INTO otp_codes (email, phone, code, role, full_name, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
         [verifiedTgChatId ? `tg:${verifiedTgChatId}` : (cleanEmail || ''), cleanPhone, code, targetRole, targetName || 'Foydalanuvchi', expiresAt]
       );
 
       // Agar foydalanuvchi avval Telegramda START + raqamini tasdiqlagan bo'lsa -> to'g'ridan-to'g'ri kod yuboramiz!
       if (useTelegram && verifiedTgChatId) {
-        const sentDirect = await sendTelegramMessage(
-          verifiedTgChatId,
-          `🚛 <b>IsuzuGo</b> kirish kodingiz:\n\n🔐 <code>${code}</code>\n\n⏳ Kod 5 daqiqa amal qiladi. Hech kimga bermang!`
-        );
+        const sentDirect = await sendDirectOtpToChat(verifiedTgChatId, otpInsert.id, code);
         if (sentDirect) {
           return res.json({
             success: true,
             channel: 'telegram',
             sent_direct: true,
-            message: 'Tasdiqlash kodi Telegramingizga yuborildi!',
+            message: 'Tasdiqlash kodi Telegramingizga to‘g‘ridan-to‘g‘ri yuborildi!',
           });
         }
       }
@@ -1105,7 +1113,7 @@ app.post('/api/orders', authenticate, async (req, res) => {
       if (tc) to_city_id = tc.id;
     }
 
-    const ALLOWED_CURRENCIES = ['UZS', 'USD', 'RUB', 'KZT', 'KGS', 'TJS', 'TRY'];
+    const ALLOWED_CURRENCIES = ['UZS', 'USD', 'RUB', 'KZT', 'KGS', 'TJS', 'TMT', 'TRY', 'CNY', 'AED', 'AZN', 'GEL', 'BYN', 'EUR'];
     const rawCurrency = String(req.body.currency || 'UZS').trim().toUpperCase();
     const currency = ALLOWED_CURRENCIES.includes(rawCurrency) ? rawCurrency : 'UZS';
 
