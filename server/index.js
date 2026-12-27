@@ -95,12 +95,39 @@ const LOCKOUT_MS = 15 * 60 * 1000;
 // ============================================================
 // INPUT VALIDATION & SANITIZATION
 // ============================================================
-const normalizePhone = (raw) => {
+const PHONE_RULES = {
+  '+998': /^\+998\d{9}$/,
+  '+7': /^\+7\d{10}$/,
+  '+996': /^\+996\d{9}$/,
+  '+992': /^\+992\d{9}$/,
+  '+90': /^\+90\d{10}$/,
+};
+
+const normalizePhone = (raw, expectedPhoneCode = '') => {
   if (typeof raw !== 'string') return '';
-  const digits = raw.replace(/[^\d+]/g, '');
-  if (/^\+998\d{9}$/.test(digits)) return digits;
-  if (/^998\d{9}$/.test(digits)) return `+${digits}`;
-  return '';
+  let digits = raw.replace(/[^\d+]/g, '');
+  if (!digits) return '';
+
+  if (!digits.startsWith('+')) {
+    if (expectedPhoneCode && expectedPhoneCode.startsWith('+')) {
+      const codeDigits = expectedPhoneCode.slice(1);
+      digits = digits.startsWith(codeDigits) ? `+${digits}` : `${expectedPhoneCode}${digits}`;
+    } else if (/^998\d{9}$/.test(digits)) {
+      digits = `+${digits}`;
+    } else {
+      digits = `+${digits}`;
+    }
+  }
+
+  if (expectedPhoneCode && PHONE_RULES[expectedPhoneCode]) {
+    return PHONE_RULES[expectedPhoneCode].test(digits) ? digits : '';
+  }
+
+  for (const regex of Object.values(PHONE_RULES)) {
+    if (regex.test(digits)) return digits;
+  }
+
+  return /^\+[1-9]\d{7,14}$/.test(digits) ? digits : '';
 };
 
 const validateEmail = (raw) => {
@@ -223,13 +250,13 @@ app.post('/api/auth/send-otp', async (req, res) => {
       return res.status(429).json({ error: `Juda ko'p urinish. ${Math.ceil(ipRl.retryAfterSec / 60)} daqiqadan keyin urining.` });
     }
 
-    const { full_name, phone, email, role, is_login, channel = 'gmail' } = req.body;
-    const cleanPhone = normalizePhone(phone);
+    const { full_name, phone, phone_code, email, role, is_login, channel = 'gmail' } = req.body;
+    const cleanPhone = normalizePhone(phone, phone_code || '');
     const cleanEmail = validateEmail(email || '');
     const useTelegram = channel === 'telegram';
 
     if (!cleanPhone) {
-      return res.status(400).json({ error: 'Telefon raqamni to\'liq kiriting: +998 XX XXX XX XX' });
+      return res.status(400).json({ error: 'Telefon raqamini tanlangan davlat formatida to\'g\'ri kiriting (masalan: +998 90 123 45 67)' });
     }
     if (!useTelegram && !cleanEmail) {
       return res.status(400).json({ error: 'To\'g\'ri Gmail manzilini kiriting' });
@@ -348,8 +375,8 @@ app.post('/api/auth/send-otp', async (req, res) => {
 
 app.post('/api/auth/verify-otp', async (req, res) => {
   try {
-    const { phone, code, remember_me = true } = req.body;
-    const cleanPhone = normalizePhone(phone);
+    const { phone, phone_code, code, remember_me = true } = req.body;
+    const cleanPhone = normalizePhone(phone, phone_code || '');
     const cleanCode = typeof code === 'string' ? code.trim() : '';
 
     if (!cleanPhone || !/^\d{6}$/.test(cleanCode)) {
@@ -539,11 +566,60 @@ const computeTrafficLight = ({ doc_status, rating_avg, rating_count, is_blocked,
 };
 
 // ============================================================
+// COUNTRIES & CITIES (MULTI-COUNTRY GEO API)
+// ============================================================
+app.get('/api/countries', async (req, res) => {
+  try {
+    const rows = await query(
+      `SELECT id, code, name_uz, name_ru, name_en, phone_code, default_currency, is_active
+       FROM countries
+       WHERE is_active = 1
+       ORDER BY id ASC`
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('countries error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+app.get('/api/countries/:id/cities', async (req, res) => {
+  try {
+    const countryId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(countryId) || countryId <= 0) {
+      return res.status(400).json({ error: 'Noto\'g\'ri davlat ID' });
+    }
+    const rows = await query(
+      `SELECT id, country_id, name_uz, name_ru, name_en, is_active
+       FROM cities
+       WHERE country_id = ? AND is_active = 1
+       ORDER BY id ASC`,
+      [countryId]
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('cities error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+// ============================================================
 // ORDERS & WORKFLOW ROUTES
 // ============================================================
 app.get('/api/orders', optionalAuth, async (req, res) => {
   try {
-    const { status = 'active', from_region, to_region, body_type, my_only } = req.query;
+    const {
+      status = 'active',
+      from_region,
+      to_region,
+      from_country_id,
+      to_country_id,
+      from_city_id,
+      to_city_id,
+      currency,
+      body_type,
+      my_only,
+    } = req.query;
 
     let sql = `
       SELECT o.*,
@@ -551,10 +627,28 @@ app.get('/api/orders', optionalAuth, async (req, res) => {
         u.rating_count as broker_rating_count,
         u.doc_status as broker_doc_status,
         u.is_blocked as broker_is_blocked,
+        fc.code as from_country_code,
+        fc.name_uz as from_country_uz,
+        fc.name_ru as from_country_ru,
+        fc.name_en as from_country_en,
+        tc.code as to_country_code,
+        tc.name_uz as to_country_uz,
+        tc.name_ru as to_country_ru,
+        tc.name_en as to_country_en,
+        fci.name_uz as from_city_uz,
+        fci.name_ru as from_city_ru,
+        fci.name_en as from_city_en,
+        tci.name_uz as to_city_uz,
+        tci.name_ru as to_city_ru,
+        tci.name_en as to_city_en,
         (SELECT COUNT(*) FROM reports r WHERE r.target_user_id = o.broker_id AND r.status = 'open') as broker_open_reports,
         (SELECT COUNT(*) FROM order_bids b WHERE b.order_id = o.id AND b.status = 'pending') as bids_count
       FROM orders o
       LEFT JOIN users u ON o.broker_id = u.id
+      LEFT JOIN countries fc ON o.from_country_id = fc.id
+      LEFT JOIN countries tc ON o.to_country_id = tc.id
+      LEFT JOIN cities fci ON o.from_city_id = fci.id
+      LEFT JOIN cities tci ON o.to_city_id = tci.id
       WHERE 1=1
     `;
     const params = [];
@@ -567,9 +661,29 @@ app.get('/api/orders', optionalAuth, async (req, res) => {
         params.push(Date.now());
       }
     }
+    if (from_country_id) {
+      const fcid = parseInt(from_country_id, 10);
+      if (Number.isInteger(fcid) && fcid > 0) { sql += ` AND o.from_country_id = ?`; params.push(fcid); }
+    }
+    if (to_country_id) {
+      const tcid = parseInt(to_country_id, 10);
+      if (Number.isInteger(tcid) && tcid > 0) { sql += ` AND o.to_country_id = ?`; params.push(tcid); }
+    }
+    if (from_city_id) {
+      const fcityId = parseInt(from_city_id, 10);
+      if (Number.isInteger(fcityId) && fcityId > 0) { sql += ` AND o.from_city_id = ?`; params.push(fcityId); }
+    }
+    if (to_city_id) {
+      const tcityId = parseInt(to_city_id, 10);
+      if (Number.isInteger(tcityId) && tcityId > 0) { sql += ` AND o.to_city_id = ?`; params.push(tcityId); }
+    }
+    if (currency) {
+      sql += ` AND UPPER(COALESCE(o.currency, 'UZS')) = ?`;
+      params.push(String(currency).toUpperCase().slice(0, 8));
+    }
     if (from_region) { sql += ` AND o.from_region = ?`; params.push(from_region); }
     if (to_region) { sql += ` AND o.to_region = ?`; params.push(to_region); }
-    if (body_type && body_type !== 'Barchasi') { sql += ` AND o.body_type = ?`; params.push(body_type); }
+    if (body_type && body_type !== 'Barchasi' && body_type !== 'ALL') { sql += ` AND o.body_type = ?`; params.push(body_type); }
     if (my_only === 'true' && req.user) { sql += ` AND o.broker_id = ?`; params.push(req.user.id); }
 
     sql += ` ORDER BY o.created_at DESC`;
@@ -950,10 +1064,51 @@ app.post('/api/orders', authenticate, async (req, res) => {
       return res.status(429).json({ error: `Juda ko'p e'lon joyladingiz. ${Math.ceil(orderRl.retryAfterSec / 60)} daqiqadan keyin urining.` });
     }
 
-    const from_region = sanitizeText(req.body.from_region, 60);
+    let from_country_id = parseInt(req.body.from_country_id, 10) || null;
+    let to_country_id = parseInt(req.body.to_country_id, 10) || null;
+    let from_city_id = parseInt(req.body.from_city_id, 10) || null;
+    let to_city_id = parseInt(req.body.to_city_id, 10) || null;
+
+    let from_region = sanitizeText(req.body.from_region, 60);
     const from_district = sanitizeText(req.body.from_district, 60);
-    const to_region = sanitizeText(req.body.to_region, 60);
+    let to_region = sanitizeText(req.body.to_region, 60);
     const to_district = sanitizeText(req.body.to_district, 60);
+
+    if (from_city_id) {
+      const fc = await get('SELECT id, country_id, name_uz FROM cities WHERE id = ?', [from_city_id]);
+      if (fc) {
+        if (!from_country_id) from_country_id = fc.country_id;
+        if (!from_region) from_region = fc.name_uz;
+      }
+    }
+    if (to_city_id) {
+      const tc = await get('SELECT id, country_id, name_uz FROM cities WHERE id = ?', [to_city_id]);
+      if (tc) {
+        if (!to_country_id) to_country_id = tc.country_id;
+        if (!to_region) to_region = tc.name_uz;
+      }
+    }
+    if (!from_country_id) {
+      const uz = await get("SELECT id FROM countries WHERE code = 'UZ'");
+      if (uz) from_country_id = uz.id;
+    }
+    if (!to_country_id) {
+      const uz = await get("SELECT id FROM countries WHERE code = 'UZ'");
+      if (uz) to_country_id = uz.id;
+    }
+    if (!from_city_id && from_region && from_country_id) {
+      const fc = await get('SELECT id FROM cities WHERE country_id = ? AND name_uz = ?', [from_country_id, from_region]);
+      if (fc) from_city_id = fc.id;
+    }
+    if (!to_city_id && to_region && to_country_id) {
+      const tc = await get('SELECT id FROM cities WHERE country_id = ? AND name_uz = ?', [to_country_id, to_region]);
+      if (tc) to_city_id = tc.id;
+    }
+
+    const ALLOWED_CURRENCIES = ['UZS', 'USD', 'RUB', 'KZT', 'KGS', 'TJS', 'TRY'];
+    const rawCurrency = String(req.body.currency || 'UZS').trim().toUpperCase();
+    const currency = ALLOWED_CURRENCIES.includes(rawCurrency) ? rawCurrency : 'UZS';
+
     const cargo_title = sanitizeText(req.body.cargo_title, 150);
     const cargo_weight = sanitizeText(req.body.cargo_weight, 40);
     const cargo_volume = sanitizeText(req.body.cargo_volume || '', 40);
@@ -961,14 +1116,15 @@ app.post('/api/orders', authenticate, async (req, res) => {
     const price = sanitizeText(req.body.price, 60);
     const payment_terms = sanitizeText(req.body.payment_terms || '', 80);
     const loading_date = sanitizeText(req.body.loading_date || '', 60);
-    const contact_phone = normalizePhone(req.body.contact_phone) || sanitizeText(req.body.contact_phone, 30);
+    const phoneCodeHint = sanitizeText(req.body.phone_code || '', 10);
+    const contact_phone = normalizePhone(req.body.contact_phone, phoneCodeHint);
     const notes = sanitizeText(req.body.notes, 500);
 
-    if (!from_region || !to_region || !cargo_title || !cargo_weight || !body_type || !price || !contact_phone) {
+    if (!from_region || !to_region || !cargo_title || !cargo_weight || !body_type || !price) {
       return res.status(400).json({ error: 'Barcha majburiy maydonlarni to\'ldiring' });
     }
-    if (!normalizePhone(contact_phone)) {
-      return res.status(400).json({ error: 'Aloqa telefon raqamini to\'liq kiriting: +998 XX XXX XX XX' });
+    if (!contact_phone) {
+      return res.status(400).json({ error: 'Aloqa telefon raqamini tanlangan davlat formatida to\'liq kiriting' });
     }
 
     // Takroriy spam e'lonni cheklash
@@ -986,9 +1142,9 @@ app.post('/api/orders', authenticate, async (req, res) => {
     const expiresAt = Date.now() + ttlHours * 3600 * 1000;
 
     const result = await run(
-      `INSERT INTO orders (broker_id, broker_name, from_region, from_district, to_region, to_district, cargo_title, cargo_weight, cargo_volume, body_type, price, payment_terms, loading_date, contact_phone, notes, status, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
-      [req.user.id, req.user.full_name, from_region, from_district, to_region, to_district, cargo_title, cargo_weight, cargo_volume, body_type, price, payment_terms, loading_date, contact_phone, notes, expiresAt]
+      `INSERT INTO orders (broker_id, broker_name, from_country_id, to_country_id, from_city_id, to_city_id, from_region, from_district, to_region, to_district, cargo_title, cargo_weight, cargo_volume, body_type, price, currency, payment_terms, loading_date, contact_phone, notes, status, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+      [req.user.id, req.user.full_name, from_country_id, to_country_id, from_city_id, to_city_id, from_region, from_district, to_region, to_district, cargo_title, cargo_weight, cargo_volume, body_type, price, currency, payment_terms, loading_date, contact_phone, notes, expiresAt]
     );
 
     res.json({ success: true, id: result.id });

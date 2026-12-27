@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LanguageContext';
+import { PhoneInput } from './PhoneInput';
 import {
   X, Mail, Phone, User, Key, CheckCircle2, ShieldAlert, ArrowRight,
   RotateCw, Truck, Briefcase, Lock, Eye, EyeOff, Send
@@ -15,7 +16,8 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
   const [channelsInfo, setChannelsInfo] = useState({ gmail: true, telegram: false, telegram_bot: null });
 
   const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('+998 ');
+  const [phone, setPhone] = useState('');
+  const [phoneCode, setPhoneCode] = useState('+998');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('carrier');
 
@@ -38,7 +40,8 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
       setMode(initialMode);
       setStep(1);
       setFullName('');
-      setPhone('+998 ');
+      setPhone('');
+      setPhoneCode('+998');
       setEmail('');
       setRole('carrier');
       setAdminPassword('');
@@ -63,7 +66,8 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
   const resetAll = () => {
     setStep(1);
     setFullName('');
-    setPhone('+998 ');
+    setPhone('');
+    setPhoneCode('+998');
     setEmail('');
     setRole('carrier');
     setOtpCode('');
@@ -71,12 +75,6 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
     setAdminPassword('');
     setError('');
     setSuccessMsg('');
-  };
-
-  const handlePhoneChange = (e) => {
-    let val = e.target.value;
-    if (!val.startsWith('+998')) val = '+998 ';
-    setPhone(val);
   };
 
   const handleSendOtp = async (e) => {
@@ -92,6 +90,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
         body: JSON.stringify({
           full_name: fullName,
           phone,
+          phone_code: phoneCode,
           email: channel === 'gmail' ? email : '',
           role,
           channel,
@@ -122,7 +121,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
       const res = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, code: otpCode, remember_me: rememberMe }),
+        body: JSON.stringify({ phone, phone_code: phoneCode, code: otpCode, remember_me: rememberMe }),
       });
 
       const data = await res.json();
@@ -375,17 +374,14 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">{t('authPhone')}</label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  <input
-                    type="tel"
-                    required
-                    value={phone}
-                    onChange={handlePhoneChange}
-                    placeholder="+998 90 123 45 67"
-                    className="w-full pl-10 pr-4 py-2.5 border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
+                <PhoneInput
+                  required
+                  value={phone}
+                  onChange={(val, code) => {
+                    setPhone(val);
+                    setPhoneCode(code);
+                  }}
+                />
               </div>
 
               {channel === 'gmail' && (

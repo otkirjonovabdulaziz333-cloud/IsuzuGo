@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LanguageContext';
-import { REGIONS_DATA, BODY_TYPES } from '../data/regions';
+import { BODY_TYPES, CURRENCIES, getOrderGeoLabel } from '../data/regions';
+import { CountryCitySelector } from './CountryCitySelector';
+import { PhoneInput } from './PhoneInput';
 import { UserTrustModal, SvetoforBadge } from './UserTrustModal';
 import { MarketRatesCard } from './MarketRatesCard';
 import { AgreementModal } from './AgreementModal';
@@ -14,13 +16,17 @@ import {
 
 export const BrokerCabinet = ({ onOpenChat }) => {
   const { user, token } = useAuth();
-  const { t } = useLang();
+  const { lang, t } = useLang();
 
   const [activeTab, setActiveTab] = useState('my_orders'); // 'add_order' | 'my_orders' | 'other_brokers'
 
   // Form states for creating order
+  const [fromCountryId, setFromCountryId] = useState('');
+  const [fromCityId, setFromCityId] = useState('');
   const [fromRegion, setFromRegion] = useState('');
   const [fromDistrict, setFromDistrict] = useState('');
+  const [toCountryId, setToCountryId] = useState('');
+  const [toCityId, setToCityId] = useState('');
   const [toRegion, setToRegion] = useState('');
   const [toDistrict, setToDistrict] = useState('');
   const [cargoTitle, setCargoTitle] = useState('');
@@ -28,9 +34,11 @@ export const BrokerCabinet = ({ onOpenChat }) => {
   const [cargoVolume, setCargoVolume] = useState('');
   const [bodyType, setBodyType] = useState('Tentli');
   const [price, setPrice] = useState('');
+  const [currency, setCurrency] = useState('UZS');
   const [paymentTerms, setPaymentTerms] = useState('Naqd / Karta (yetkazilganda)');
   const [loadingDate, setLoadingDate] = useState('');
-  const [contactPhone, setContactPhone] = useState(user?.phone || '+998 ');
+  const [contactPhone, setContactPhone] = useState(user?.phone || '');
+  const [phoneCode, setPhoneCode] = useState('+998');
   const [notes, setNotes] = useState('');
   const [ttlHours, setTtlHours] = useState(72);
   const [agreementOrderId, setAgreementOrderId] = useState(null);
@@ -206,18 +214,24 @@ export const BrokerCabinet = ({ onOpenChat }) => {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
+          from_country_id: fromCountryId || undefined,
+          from_city_id: fromCityId || undefined,
           from_region: fromRegion,
           from_district: fromDistrict,
+          to_country_id: toCountryId || undefined,
+          to_city_id: toCityId || undefined,
           to_region: toRegion,
           to_district: toDistrict,
           cargo_title: cargoTitle,
           cargo_weight: cargoWeight,
           cargo_volume: cargoVolume,
           body_type: bodyType,
-          price: price || 'Kelishiladi',
+          price: price || t('brNegotiable'),
+          currency,
           payment_terms: paymentTerms,
           loading_date: loadingDate,
           contact_phone: contactPhone || user.phone,
+          phone_code: phoneCode,
           notes,
           ttl_hours: ttlHours,
         }),
@@ -355,116 +369,80 @@ export const BrokerCabinet = ({ onOpenChat }) => {
           <form onSubmit={handleCreateOrder} className="space-y-4">
             {/* Route from & to */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-slate-50 rounded-2xl border border-slate-100">
-              {/* Qayerdan */}
-              <div className="space-y-2">
-                <span className="text-xs font-bold text-slate-800 flex items-center gap-1">
-                  <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                  Qayerdan (Yuklash manzili):
-                </span>
-                <select
-                  required
-                  value={fromRegion}
-                  onChange={(e) => {
-                    setFromRegion(e.target.value);
-                    setFromDistrict('');
-                  }}
-                  className="w-full text-xs sm:text-sm bg-white border border-slate-200 rounded-xl px-3 py-2.5 font-medium"
-                >
-                  <option value="">Viloyatni tanlang *</option>
-                  {regionNames.map((r) => (
-                    <option key={r} value={r}>{r}</option>
-                  ))}
-                </select>
+              <CountryCitySelector
+                label={t('brFrom')}
+                dotColor="bg-emerald-500"
+                mode="form"
+                showDistrict
+                required
+                countryId={fromCountryId}
+                cityId={fromCityId}
+                district={fromDistrict}
+                onDistrictChange={setFromDistrict}
+                onChange={({ countryId, cityId, city }) => {
+                  setFromCountryId(countryId);
+                  setFromCityId(cityId);
+                  setFromRegion(city?.name_uz || '');
+                }}
+              />
 
-                <select
-                  value={fromDistrict}
-                  onChange={(e) => setFromDistrict(e.target.value)}
-                  disabled={!fromRegion}
-                  className="w-full text-xs sm:text-sm bg-white border border-slate-200 rounded-xl px-3 py-2.5 font-medium disabled:opacity-50"
-                >
-                  <option value="">Tuman / Shahar (ixtiyoriy)</option>
-                  {fromRegion &&
-                    REGIONS_DATA[fromRegion]?.map((d) => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                </select>
-              </div>
-
-              {/* Qayerga */}
-              <div className="space-y-2">
-                <span className="text-xs font-bold text-slate-800 flex items-center gap-1">
-                  <div className="w-2.5 h-2.5 rounded-full bg-blue-600" />
-                  Qayerga (Yetkazish manzili):
-                </span>
-                <select
-                  required
-                  value={toRegion}
-                  onChange={(e) => {
-                    setToRegion(e.target.value);
-                    setToDistrict('');
-                  }}
-                  className="w-full text-xs sm:text-sm bg-white border border-slate-200 rounded-xl px-3 py-2.5 font-medium"
-                >
-                  <option value="">Viloyatni tanlang *</option>
-                  {regionNames.map((r) => (
-                    <option key={r} value={r}>{r}</option>
-                  ))}
-                </select>
-
-                <select
-                  value={toDistrict}
-                  onChange={(e) => setToDistrict(e.target.value)}
-                  disabled={!toRegion}
-                  className="w-full text-xs sm:text-sm bg-white border border-slate-200 rounded-xl px-3 py-2.5 font-medium disabled:opacity-50"
-                >
-                  <option value="">Tuman / Shahar (ixtiyoriy)</option>
-                  {toRegion &&
-                    REGIONS_DATA[toRegion]?.map((d) => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                </select>
-              </div>
+              <CountryCitySelector
+                label={t('brTo')}
+                dotColor="bg-blue-600"
+                mode="form"
+                showDistrict
+                required
+                countryId={toCountryId}
+                cityId={toCityId}
+                district={toDistrict}
+                onDistrictChange={setToDistrict}
+                onChange={({ countryId, cityId, city }) => {
+                  setToCountryId(countryId);
+                  setToCityId(cityId);
+                  setToRegion(city?.name_uz || '');
+                }}
+              />
             </div>
 
             {/* Cargo description, weight & volume */}
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Yuk haqida ma’lumot *:
+                  {t('brCargoInfo')}
                 </label>
                 <input
                   type="text"
                   required
                   value={cargoTitle}
                   onChange={(e) => setCargoTitle(e.target.value)}
-                  placeholder="Masalan: Go‘sht, Sabzavotlar, Qurilish mollari..."
+                  placeholder={t('brCargoPh')}
                   className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Og‘irligi (vazni) *:
+                  {t('brWeight')}
                 </label>
                 <input
                   type="text"
                   required
                   value={cargoWeight}
                   onChange={(e) => setCargoWeight(e.target.value)}
-                  placeholder="Masalan: 5t, 3.5t"
+                  placeholder={t('brWeightPh')}
                   className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Hajmi / O‘lchami:
+                  {t('brVolume')}
                 </label>
                 <input
                   type="text"
                   value={cargoVolume}
                   onChange={(e) => setCargoVolume(e.target.value)}
-                  placeholder="Masalan: 18 m³ / 4.2m"
+                  placeholder={t('brVolumePh')}
                   className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500"
                 />
               </div>
@@ -473,28 +451,28 @@ export const BrokerCabinet = ({ onOpenChat }) => {
             {/* Payment terms & Loading date */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">To‘lov sharti:</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">{t('brPayTerms')}</label>
                 <select value={paymentTerms} onChange={e => setPaymentTerms(e.target.value)}
                   className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm bg-white font-medium">
-                  <option value="Naqd / Karta (yetkazilganda)">Naqd / Karta (yetkazilganda)</option>
-                  <option value="Oldindan 50% + qolgani yetkazilganda">Oldindan 50% + qolgani yetkazilganda</option>
-                  <option value="Perechisleniye (shartnoma bilan)">Perechisleniye (shartnoma bilan)</option>
-                  <option value="Kelishilgan holda">Kelishilgan holda</option>
+                  <option value="Naqd / Karta (yetkazilganda)">{t('payTerms.cash')}</option>
+                  <option value="Oldindan 50% + qolgani yetkazilganda">{t('payTerms.prepay50')}</option>
+                  <option value="Perechisleniye (shartnoma bilan)">{t('payTerms.transfer')}</option>
+                  <option value="Kelishilgan holda">{t('payTerms.negotiable')}</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Yuklash sanasi / vaqti:</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">{t('brLoadDate')}</label>
                 <input type="text" value={loadingDate} onChange={e => setLoadingDate(e.target.value)}
-                  placeholder="Masalan: Bugun soat 15:00 da"
+                  placeholder={t('brLoadDatePh')}
                   className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm" />
               </div>
             </div>
 
-            {/* Body type, Price & TTL */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* Body type, Price, Currency & TTL */}
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Kerakli kuzov turi *:
+                  {t('brBodyType')}
                 </label>
                 <select
                   value={bodyType}
@@ -502,55 +480,68 @@ export const BrokerCabinet = ({ onOpenChat }) => {
                   className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm bg-white font-medium"
                 >
                   {BODY_TYPES.map((b) => (
-                    <option key={b} value={b}>{b}</option>
+                    <option key={b} value={b}>{t(`bodyTypes.${b}`, { defaultValue: b })}</option>
                   ))}
                 </select>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  E’lon muddati:
+                  {t('brTtl')}
                 </label>
                 <select
                   value={ttlHours}
                   onChange={(e) => setTtlHours(Number(e.target.value))}
                   className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm bg-white font-medium"
                 >
-                  <option value={24}>24 soat (1 kun)</option>
-                  <option value={48}>48 soat (2 kun)</option>
-                  <option value={72}>72 soat (3 kun)</option>
+                  <option value={24}>24h</option>
+                  <option value={48}>48h</option>
+                  <option value={72}>72h</option>
                 </select>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Taklif qilingan narx:
+                  {t('brPrice')}
                 </label>
                 <input
                   type="text"
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
-                  placeholder="Masalan: 3 000 000 so‘m yoki Kelishiladi"
+                  placeholder={t('brPricePh')}
                   className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-500"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  {t('currency')}
+                </label>
+                <select
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value)}
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm bg-white font-bold"
+                >
+                  {CURRENCIES.map((c) => (
+                    <option key={c} value={c}>{t(`currencies.${c}`, { defaultValue: c })}</option>
+                  ))}
+                </select>
               </div>
             </div>
 
             {/* Contact phone */}
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Bog‘lanish uchun telefon raqam (Haydovchi kalit sarflaganda ochiladi):
+                {t('brPhone')}
               </label>
-              <div className="relative">
-                <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                <input
-                  type="text"
-                  required
-                  value={contactPhone}
-                  onChange={(e) => setContactPhone(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
+              <PhoneInput
+                required
+                value={contactPhone}
+                onChange={(val, code) => {
+                  setContactPhone(val);
+                  setPhoneCode(code);
+                }}
+              />
             </div>
 
             {/* Notes */}
@@ -661,17 +652,17 @@ export const BrokerCabinet = ({ onOpenChat }) => {
 
                       {/* Route */}
                       <div className="font-extrabold text-slate-900 text-sm mb-2">
-                        {ord.from_region} → {ord.to_region}
+                        {getOrderGeoLabel(ord, 'from', lang)} → {getOrderGeoLabel(ord, 'to', lang)}
                       </div>
 
                       <div className="text-xs font-semibold text-slate-700">
                         {ord.cargo_title} ({ord.cargo_weight})
                       </div>
                       <div className="text-xs text-slate-500 mt-0.5">
-                        Kuzov: <span className="font-medium text-slate-800">{ord.body_type}</span>
+                        {t('bodyType')} <span className="font-medium text-slate-800">{t(`bodyTypes.${ord.body_type}`, { defaultValue: ord.body_type })}</span>
                       </div>
                       <div className="text-xs text-blue-600 font-bold mt-1">
-                        Narx: {ord.price}
+                        {t('price')} {ord.price} {ord.currency || 'UZS'}
                       </div>
 
                       <div className="text-xs text-slate-500 mt-2 bg-slate-50 p-2 rounded-lg border border-slate-100">

@@ -8,15 +8,15 @@ export const MarketRatesCard = ({ fromRegion = '', toRegion = '' }) => {
 
   const fmtMln = (num) => {
     if (!num) return '—';
-    const mlnWord = lang === 'ru' ? 'млн' : lang === 'uz_cyrl' ? 'млн' : 'mln';
-    const mingWord = lang === 'ru' ? 'тыс' : lang === 'uz_cyrl' ? 'минг' : 'ming';
+    const mlnWord = lang === 'ru' ? 'млн' : lang === 'en' ? 'M' : 'mln';
+    const mingWord = lang === 'ru' ? 'тыс' : lang === 'en' ? 'K' : 'ming';
     if (num >= 1_000_000) {
       return `${(num / 1_000_000).toFixed(1).replace(/\.0$/, '')} ${mlnWord}`;
     }
     return `${Math.round(num / 1000)} ${mingWord}`;
   };
 
-  const currency = lang === 'ru' ? 'сум' : lang === 'uz_cyrl' ? 'сўм' : 'so‘m';
+  const currency = lang === 'ru' ? 'сум' : lang === 'en' ? 'UZS' : 'so‘m';
 
   useEffect(() => {
     let url = '/api/market-rates';

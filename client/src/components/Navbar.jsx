@@ -28,9 +28,9 @@ export const Navbar = ({ onOpenAuth, onOpenGuide, onOpenProfile, onOpenChat, cur
   const LangButtons = () => (
     <div className="flex items-center bg-slate-100 p-0.5 rounded-lg text-[11px] font-bold">
       {[
-        { code: 'uz', label: "O'zb" },
-        { code: 'uz_cyrl', label: 'Ўзб' },
-        { code: 'ru', label: 'Рус' },
+        { code: 'uz', label: 'UZ' },
+        { code: 'ru', label: 'RU' },
+        { code: 'en', label: 'EN' },
       ].map((l) => (
         <button
           key={l.code}

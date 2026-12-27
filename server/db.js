@@ -1,5 +1,6 @@
 // db.js — SQLite (lokal) yoki PostgreSQL (Neon.tech / Render) ni avtomatik tanlab ulaydi
 require('dotenv').config();
+const { seedCountriesAndCities } = require('./seedGeo');
 
 let db;
 
@@ -170,7 +171,37 @@ if (process.env.DATABASE_URL) {
     await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS agreement_code TEXT DEFAULT ''`);
     await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS agreed_price TEXT DEFAULT ''`);
     await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ`);
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS from_country_id INTEGER`);
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS to_country_id INTEGER`);
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS from_city_id INTEGER`);
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS to_city_id INTEGER`);
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS currency TEXT DEFAULT 'UZS'`);
     await pool.query(`ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check`);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS countries (
+        id SERIAL PRIMARY KEY,
+        code VARCHAR(2) UNIQUE NOT NULL,
+        name_uz TEXT NOT NULL,
+        name_ru TEXT NOT NULL,
+        name_en TEXT NOT NULL,
+        phone_code TEXT NOT NULL,
+        default_currency VARCHAR(8) NOT NULL DEFAULT 'UZS',
+        is_active INTEGER NOT NULL DEFAULT 1
+      )
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS cities (
+        id SERIAL PRIMARY KEY,
+        country_id INTEGER NOT NULL REFERENCES countries(id) ON DELETE CASCADE,
+        name_uz TEXT NOT NULL,
+        name_ru TEXT NOT NULL,
+        name_en TEXT NOT NULL,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        UNIQUE(country_id, name_uz)
+      )
+    `);
 
     await pool.query(`
       CREATE TABLE IF NOT EXISTS order_bids (
@@ -306,6 +337,8 @@ if (process.env.DATABASE_URL) {
       INSERT INTO settings (key, value) VALUES ('support_phone', '+998 71 200 45 45')
       ON CONFLICT (key) DO NOTHING
     `);
+
+    await seedCountriesAndCities({ query, run, get });
 
     const admin = await get(`SELECT * FROM users WHERE role = 'admin'`);
     if (!admin) {
@@ -463,6 +496,37 @@ if (process.env.DATABASE_URL) {
     await ensureSqliteCol('orders', "agreement_code TEXT DEFAULT ''");
     await ensureSqliteCol('orders', "agreed_price TEXT DEFAULT ''");
     await ensureSqliteCol('orders', 'assigned_at DATETIME');
+    await ensureSqliteCol('orders', 'from_country_id INTEGER');
+    await ensureSqliteCol('orders', 'to_country_id INTEGER');
+    await ensureSqliteCol('orders', 'from_city_id INTEGER');
+    await ensureSqliteCol('orders', 'to_city_id INTEGER');
+    await ensureSqliteCol('orders', "currency TEXT DEFAULT 'UZS'");
+
+    await run(`
+      CREATE TABLE IF NOT EXISTS countries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT UNIQUE NOT NULL,
+        name_uz TEXT NOT NULL,
+        name_ru TEXT NOT NULL,
+        name_en TEXT NOT NULL,
+        phone_code TEXT NOT NULL,
+        default_currency TEXT NOT NULL DEFAULT 'UZS',
+        is_active INTEGER NOT NULL DEFAULT 1
+      )
+    `);
+
+    await run(`
+      CREATE TABLE IF NOT EXISTS cities (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        country_id INTEGER NOT NULL,
+        name_uz TEXT NOT NULL,
+        name_ru TEXT NOT NULL,
+        name_en TEXT NOT NULL,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        UNIQUE(country_id, name_uz),
+        FOREIGN KEY (country_id) REFERENCES countries(id) ON DELETE CASCADE
+      )
+    `);
 
     await run(`
       CREATE TABLE IF NOT EXISTS order_bids (
@@ -598,6 +662,8 @@ if (process.env.DATABASE_URL) {
     if (!sp) {
       await run(`INSERT INTO settings (key, value) VALUES ('support_phone', '+998 71 200 45 45')`);
     }
+
+    await seedCountriesAndCities({ query, run, get });
 
     const admin = await get(`SELECT * FROM users WHERE role = 'admin'`);
     if (!admin) {

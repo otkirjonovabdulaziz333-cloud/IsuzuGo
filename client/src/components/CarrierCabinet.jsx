@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LanguageContext';
-import { REGIONS_DATA, BODY_TYPES_FILTER } from '../data/regions';
+import { BODY_TYPES_FILTER, getOrderGeoLabel } from '../data/regions';
+import { CountryCitySelector } from './CountryCitySelector';
 import { UserTrustModal, SvetoforBadge } from './UserTrustModal';
 import { MarketRatesCard } from './MarketRatesCard';
 import { AgreementModal } from './AgreementModal';
@@ -13,7 +14,7 @@ import {
 
 export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
   const { user, token } = useAuth();
-  const { t } = useLang();
+  const { lang, t } = useLang();
 
   const [orders, setOrders] = useState([]);
   const [myBids, setMyBids] = useState([]);
@@ -21,9 +22,11 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
   const [loading, setLoading] = useState(true);
 
   // Filters
-  const [fromRegion, setFromRegion] = useState('');
-  const [toRegion, setToRegion] = useState('');
-  const [bodyType, setBodyType] = useState('Barchasi');
+  const [fromCountryId, setFromCountryId] = useState('');
+  const [fromCityId, setFromCityId] = useState('');
+  const [toCountryId, setToCountryId] = useState('');
+  const [toCityId, setToCityId] = useState('');
+  const [bodyType, setBodyType] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Revealed phones
@@ -50,7 +53,6 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
   const [agreementOrderId, setAgreementOrderId] = useState(null);
 
   const [toastMsg, setToastMsg] = useState(null);
-  const regionNames = Object.keys(REGIONS_DATA);
 
   const showToast = (type, text) => {
     setToastMsg({ type, text });
@@ -61,9 +63,11 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
     setLoading(true);
     try {
       let url = `/api/orders?status=active`;
-      if (fromRegion) url += `&from_region=${encodeURIComponent(fromRegion)}`;
-      if (toRegion) url += `&to_region=${encodeURIComponent(toRegion)}`;
-      if (bodyType && bodyType !== 'Barchasi') url += `&body_type=${encodeURIComponent(bodyType)}`;
+      if (fromCountryId) url += `&from_country_id=${encodeURIComponent(fromCountryId)}`;
+      if (fromCityId) url += `&from_city_id=${encodeURIComponent(fromCityId)}`;
+      if (toCountryId) url += `&to_country_id=${encodeURIComponent(toCountryId)}`;
+      if (toCityId) url += `&to_city_id=${encodeURIComponent(toCityId)}`;
+      if (bodyType && bodyType !== 'ALL' && bodyType !== 'Barchasi') url += `&body_type=${encodeURIComponent(bodyType)}`;
 
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
       const res = await fetch(url, { headers });
@@ -87,12 +91,14 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
   useEffect(() => {
     loadOrders();
     if (token && user?.role === 'carrier') loadMyBids();
-  }, [fromRegion, toRegion, bodyType, token]);
+  }, [fromCountryId, fromCityId, toCountryId, toCityId, bodyType, token]);
 
   const handleResetFilters = () => {
-    setFromRegion('');
-    setToRegion('');
-    setBodyType('Barchasi');
+    setFromCountryId('');
+    setFromCityId('');
+    setToCountryId('');
+    setToCityId('');
+    setBodyType('ALL');
     setSearchQuery('');
   };
 
@@ -211,6 +217,18 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
       ord.cargo_title?.toLowerCase().includes(q) ||
       ord.from_region?.toLowerCase().includes(q) ||
       ord.to_region?.toLowerCase().includes(q) ||
+      ord.from_city_uz?.toLowerCase().includes(q) ||
+      ord.from_city_ru?.toLowerCase().includes(q) ||
+      ord.from_city_en?.toLowerCase().includes(q) ||
+      ord.to_city_uz?.toLowerCase().includes(q) ||
+      ord.to_city_ru?.toLowerCase().includes(q) ||
+      ord.to_city_en?.toLowerCase().includes(q) ||
+      ord.from_country_uz?.toLowerCase().includes(q) ||
+      ord.from_country_ru?.toLowerCase().includes(q) ||
+      ord.from_country_en?.toLowerCase().includes(q) ||
+      ord.to_country_uz?.toLowerCase().includes(q) ||
+      ord.to_country_ru?.toLowerCase().includes(q) ||
+      ord.to_country_en?.toLowerCase().includes(q) ||
       ord.body_type?.toLowerCase().includes(q)
     );
   });
@@ -243,35 +261,50 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
             <Filter className="w-4 h-4 text-blue-600" />
             <h3 className="text-sm font-bold text-slate-800">{t('searchTitle')}</h3>
           </div>
-          {(fromRegion || toRegion || bodyType !== 'Barchasi' || searchQuery) && (
+          {(fromCountryId || fromCityId || toCountryId || toCityId || bodyType !== 'ALL' || searchQuery) && (
             <button onClick={handleResetFilters} className="flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700 cursor-pointer">
               <RotateCcw className="w-3.5 h-3.5" /> {t('clear')}
             </button>
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">{t('fromRegion')}</label>
-            <select value={fromRegion} onChange={e => setFromRegion(e.target.value)}
-              className="w-full text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 font-medium text-slate-800">
-              <option value="">{t('allRegions')}</option>
-              {regionNames.map(r => <option key={r} value={r}>{r}</option>)}
-            </select>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <CountryCitySelector
+              label={t('fromRegion')}
+              dotColor="bg-emerald-500"
+              mode="filter"
+              countryId={fromCountryId}
+              cityId={fromCityId}
+              onChange={({ countryId, cityId }) => {
+                setFromCountryId(countryId);
+                setFromCityId(cityId);
+              }}
+            />
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">{t('toRegion')}</label>
-            <select value={toRegion} onChange={e => setToRegion(e.target.value)}
-              className="w-full text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 font-medium text-slate-800">
-              <option value="">{t('allRegions')}</option>
-              {regionNames.map(r => <option key={r} value={r}>{r}</option>)}
-            </select>
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <CountryCitySelector
+              label={t('toRegion')}
+              dotColor="bg-blue-600"
+              mode="filter"
+              countryId={toCountryId}
+              cityId={toCityId}
+              onChange={({ countryId, cityId }) => {
+                setToCountryId(countryId);
+                setToCityId(cityId);
+              }}
+            />
           </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">{t('bodyType')}</label>
             <select value={bodyType} onChange={e => setBodyType(e.target.value)}
               className="w-full text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 font-medium text-slate-800">
-              {BODY_TYPES_FILTER.map(b => <option key={b} value={b}>{b}</option>)}
+              {BODY_TYPES_FILTER.map(b => (
+                <option key={b} value={b}>{t(`bodyTypes.${b}`, { defaultValue: b })}</option>
+              ))}
             </select>
           </div>
           <div>
@@ -343,7 +376,7 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
                 <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/50">
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <span className="inline-block bg-blue-100 text-blue-800 font-bold text-[11px] px-2.5 py-0.5 rounded-md">
-                      {ord.body_type}
+                      {t(`bodyTypes.${ord.body_type}`, { defaultValue: ord.body_type })}
                     </span>
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] text-slate-400 flex items-center gap-1 font-medium">
@@ -371,7 +404,7 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
                       <div className="truncate">
                         <span className="text-xs text-slate-400 block font-medium">{t('fromRegion')}</span>
                         <span className="text-sm font-bold text-slate-900">
-                          {ord.from_region}{ord.from_district && ` (${ord.from_district})`}
+                          {getOrderGeoLabel(ord, 'from', lang)}
                         </span>
                       </div>
                     </div>
@@ -381,7 +414,7 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
                       <div className="truncate">
                         <span className="text-xs text-slate-400 block font-medium">{t('toRegion')}</span>
                         <span className="text-sm font-bold text-slate-900">
-                          {ord.to_region}{ord.to_district && ` (${ord.to_district})`}
+                          {getOrderGeoLabel(ord, 'to', lang)}
                         </span>
                       </div>
                     </div>
@@ -404,7 +437,9 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
                     </div>
                     <div>
                       <span className="text-slate-400 block font-medium">{t('price')}</span>
-                      <span className="font-extrabold text-emerald-600 text-sm">{ord.price}</span>
+                      <span className="font-extrabold text-emerald-600 text-sm">
+                        {ord.price} {ord.currency && ord.currency !== 'UZS' ? ord.currency : (ord.currency || '')}
+                      </span>
                     </div>
                   </div>
                   {(ord.payment_terms || ord.loading_date) && (
