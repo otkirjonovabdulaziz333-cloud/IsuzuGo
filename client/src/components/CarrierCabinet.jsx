@@ -24,8 +24,10 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
   // Filters
   const [fromCountryId, setFromCountryId] = useState('');
   const [fromCityId, setFromCityId] = useState('');
+  const [fromRegion, setFromRegion] = useState('');
   const [toCountryId, setToCountryId] = useState('');
   const [toCityId, setToCityId] = useState('');
+  const [toRegion, setToRegion] = useState('');
   const [bodyType, setBodyType] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -96,8 +98,10 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
   const handleResetFilters = () => {
     setFromCountryId('');
     setFromCityId('');
+    setFromRegion('');
     setToCountryId('');
     setToCityId('');
+    setToRegion('');
     setBodyType('ALL');
     setSearchQuery('');
   };
@@ -276,9 +280,10 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
               mode="filter"
               countryId={fromCountryId}
               cityId={fromCityId}
-              onChange={({ countryId, cityId }) => {
+              onChange={({ countryId, cityId, city }) => {
                 setFromCountryId(countryId);
                 setFromCityId(cityId);
+                setFromRegion(city?.name_uz || '');
               }}
             />
           </div>
@@ -289,9 +294,10 @@ export const CarrierCabinet = ({ onOpenAuth, onOpenChat }) => {
               mode="filter"
               countryId={toCountryId}
               cityId={toCityId}
-              onChange={({ countryId, cityId }) => {
+              onChange={({ countryId, cityId, city }) => {
                 setToCountryId(countryId);
                 setToCityId(cityId);
+                setToRegion(city?.name_uz || '');
               }}
             />
           </div>
