@@ -5,8 +5,38 @@ const { get, run } = require('./db');
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const BOT_USERNAME = process.env.TELEGRAM_BOT_USERNAME || '';
+const GATEWAY_TOKEN = process.env.TELEGRAM_GATEWAY_TOKEN || '';
 
-const isTelegramConfigured = () => Boolean(BOT_TOKEN && BOT_USERNAME);
+const isTelegramConfigured = () => Boolean((BOT_TOKEN && BOT_USERNAME) || GATEWAY_TOKEN);
+const isGatewayConfigured = () => Boolean(GATEWAY_TOKEN);
+
+// Telegram Gateway API: START bosmasdan to'g'ridan-to'g'ri "Verification Codes / service notifications" ga kod yuboradi
+const sendViaTelegramGateway = async (phoneNumber, code) => {
+  if (!GATEWAY_TOKEN || !phoneNumber || !code) return { ok: false, error: 'not_configured' };
+  try {
+    const res = await fetch('https://gatewayapi.telegram.org/sendVerificationMessage', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${GATEWAY_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        phone_number: phoneNumber,
+        code: String(code),
+        ttl: 300,
+      }),
+    });
+    const data = await res.json();
+    if (data?.ok) {
+      return { ok: true, request_id: data.result?.request_id || '' };
+    }
+    console.error('[TG GATEWAY]', data?.error || res.status);
+    return { ok: false, error: data?.error || 'gateway_error' };
+  } catch (e) {
+    console.error('[TG GATEWAY] fetch error:', e.message);
+    return { ok: false, error: e.message };
+  }
+};
 
 const WEBHOOK_SECRET = BOT_TOKEN
   ? crypto.createHmac('sha256', BOT_TOKEN).update('isuzugo-tg-webhook').digest('hex').slice(0, 32)
@@ -332,6 +362,8 @@ const startTelegramPolling = async () => {
 
 module.exports = {
   isTelegramConfigured,
+  isGatewayConfigured,
+  sendViaTelegramGateway,
   BOT_USERNAME,
   WEBHOOK_SECRET,
   handleTelegramUpdate,

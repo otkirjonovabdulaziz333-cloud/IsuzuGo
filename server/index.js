@@ -10,6 +10,8 @@ const { query, run, get, transaction, initDB } = require('./db');
 const { sendOtpEmail } = require('./mailer');
 const {
   isTelegramConfigured,
+  isGatewayConfigured,
+  sendViaTelegramGateway,
   BOT_USERNAME,
   WEBHOOK_SECRET,
   handleTelegramUpdate,
@@ -339,6 +341,25 @@ app.post('/api/auth/send-otp', async (req, res) => {
 
       const code = crypto.randomInt(100000, 1000000).toString();
       const expiresAt = Date.now() + 5 * 60 * 1000;
+
+      // 1) Telegram Gateway ulangan bo'lsa -> START siz to'g'ridan-to'g'ri Telegram "Verification Codes" ga yuboramiz!
+      if (useTelegram && isGatewayConfigured()) {
+        const gwRes = await sendViaTelegramGateway(cleanPhone, code);
+        if (gwRes.ok) {
+          await run(
+            'INSERT INTO otp_codes (email, phone, code, role, full_name, expires_at, tg_sent) VALUES (?, ?, ?, ?, ?, ?, 1)',
+            [`tg-gateway:${cleanPhone}`, cleanPhone, code, targetRole, targetName || 'Foydalanuvchi', expiresAt]
+          );
+          return res.json({
+            success: true,
+            channel: 'telegram',
+            sent_direct: true,
+            gateway: true,
+            message: 'Tasdiqlash kodi Telegramingizga to‘g‘ridan-to‘g‘ri yuborildi!',
+          });
+        }
+      }
+
       const verifiedTgChatId = useTelegram
         ? (existingUser?.telegram_chat_id || await getVerifiedChatIdForPhone(cleanPhone))
         : '';
@@ -348,7 +369,7 @@ app.post('/api/auth/send-otp', async (req, res) => {
         [verifiedTgChatId ? `tg:${verifiedTgChatId}` : (cleanEmail || ''), cleanPhone, code, targetRole, targetName || 'Foydalanuvchi', expiresAt]
       );
 
-      // Agar foydalanuvchi avval Telegramda START + raqamini tasdiqlagan bo'lsa -> to'g'ridan-to'g'ri kod yuboramiz!
+      // 2) Agar foydalanuvchi avval botda START + raqamini tasdiqlagan bo'lsa -> to'g'ridan-to'g'ri kod yuboramiz!
       if (useTelegram && verifiedTgChatId) {
         const sentDirect = await sendDirectOtpToChat(verifiedTgChatId, otpInsert.id, code);
         if (sentDirect) {
@@ -429,8 +450,8 @@ app.post('/api/auth/verify-otp', async (req, res) => {
     let user = await get('SELECT * FROM users WHERE phone = ?', [cleanPhone]);
 
     if (!user) {
-      const isTgOtp = typeof otpRecord.email === 'string' && otpRecord.email.startsWith('tg:');
-      const tgChatId = isTgOtp ? otpRecord.email.slice(3) : '';
+      const isTgOtp = typeof otpRecord.email === 'string' && (otpRecord.email.startsWith('tg:') || otpRecord.email.startsWith('tg-gateway:'));
+      const tgChatId = otpRecord.email.startsWith('tg:') ? otpRecord.email.slice(3) : '';
       const realEmail = isTgOtp ? '' : (otpRecord.email || '');
 
       if (realEmail) {

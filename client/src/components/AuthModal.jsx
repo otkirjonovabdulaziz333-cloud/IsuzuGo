@@ -433,15 +433,23 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'register' }) => {
             /* STEP 2: OTP kiritish */
             <form onSubmit={handleVerifyOtp} className="space-y-4">
               {telegramBotUrl && !sentDirect && (
-                <a
-                  href={telegramBotUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full flex items-center justify-center gap-2 bg-sky-500 hover:bg-sky-600 text-white font-bold py-3 rounded-xl text-sm shadow-md transition-all"
-                >
-                  <Send className="w-4 h-4" />
-                  <span>{t('authTgOpenBtn')}</span>
-                </a>
+                <div className="bg-sky-50 border-2 border-sky-300 rounded-2xl p-3.5 space-y-2.5">
+                  <p className="text-xs font-extrabold text-sky-900 text-center">
+                    {t('authTgStepTitle')}
+                  </p>
+                  <a
+                    href={telegramBotUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full flex items-center justify-center gap-2 bg-sky-500 hover:bg-sky-600 text-white font-black py-3.5 rounded-xl text-sm shadow-lg shadow-sky-500/25 animate-pulse hover:animate-none transition-all"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span>{t('authTgOpenBtn')}</span>
+                  </a>
+                  <p className="text-[11px] text-sky-800 font-semibold text-center leading-snug">
+                    {t('authTgStepDesc')}
+                  </p>
+                </div>
               )}
 
               <div>
