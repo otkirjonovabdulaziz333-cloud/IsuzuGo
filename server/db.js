@@ -114,6 +114,7 @@ if (process.env.DATABASE_URL) {
       "truck_dimensions TEXT DEFAULT ''",
       "insurance_info TEXT DEFAULT ''",
       "license_info TEXT DEFAULT ''",
+      "password_hash TEXT DEFAULT ''",
     ];
     for (const col of userCols) {
       await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${col}`);
@@ -453,6 +454,7 @@ if (process.env.DATABASE_URL) {
       "truck_dimensions TEXT DEFAULT ''",
       "insurance_info TEXT DEFAULT ''",
       "license_info TEXT DEFAULT ''",
+      "password_hash TEXT DEFAULT ''",
     ];
     for (const col of userCols) {
       await ensureSqliteCol('users', col);

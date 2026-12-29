@@ -161,6 +161,49 @@ const sanitizeText = (raw, maxLen = 150) => {
     .slice(0, maxLen);
 };
 
+const hashPassword = (password) => {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+};
+
+const verifyPasswordHash = (password, storedHash) => {
+  if (!storedHash || !storedHash.includes(':')) return false;
+  const [salt, keyHex] = storedHash.split(':');
+  if (!salt || !keyHex) return false;
+  try {
+    const derived = crypto.scryptSync(String(password), salt, 64);
+    const keyBuf = Buffer.from(keyHex, 'hex');
+    if (derived.length !== keyBuf.length) return false;
+    return crypto.timingSafeEqual(derived, keyBuf);
+  } catch {
+    return false;
+  }
+};
+
+const verifyTelegramWidgetData = (authData) => {
+  const botToken = process.env.TELEGRAM_BOT_TOKEN || '';
+  if (!botToken || !authData || !authData.hash || !authData.id || !authData.auth_date) {
+    return false;
+  }
+  const authAgeSec = Math.floor(Date.now() / 1000) - Number(authData.auth_date);
+  if (!Number.isFinite(authAgeSec) || authAgeSec > 86400 || authAgeSec < -300) {
+    return false;
+  }
+  const checkArr = Object.keys(authData)
+    .filter((k) => k !== 'hash' && authData[k] !== undefined && authData[k] !== null && authData[k] !== '')
+    .sort()
+    .map((k) => `${k}=${authData[k]}`);
+  const dataCheckString = checkArr.join('\n');
+  const secretKey = crypto.createHash('sha256').update(botToken).digest();
+  const expectedHash = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
+  try {
+    return crypto.timingSafeEqual(Buffer.from(expectedHash, 'hex'), Buffer.from(String(authData.hash), 'hex'));
+  } catch {
+    return false;
+  }
+};
+
 const formatUserPublic = (u) => ({
   id: u.id,
   full_name: u.full_name,
@@ -515,6 +558,160 @@ const verifyAdminPassword = async (plain) => {
   const bufB = Buffer.from(ADMIN_SECRET);
   return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
 };
+
+app.post('/api/auth/register-password', async (req, res) => {
+  try {
+    const ip = req.ip || 'unknown';
+    const rl = checkRateLimit(`reg-pass:${ip}`, 10, 15 * 60 * 1000);
+    if (!rl.allowed) {
+      return res.status(429).json({ error: `Juda ko'p urinish. ${Math.ceil(rl.retryAfterSec / 60)} daqiqadan keyin urining.` });
+    }
+
+    const { full_name, phone, phone_code, role, password, remember_me = true } = req.body;
+    const cleanName = sanitizeText(full_name, 80);
+    const cleanPhone = normalizePhone(phone, phone_code || '');
+    const cleanPass = typeof password === 'string' ? password.trim() : '';
+
+    if (cleanName.length < 2) {
+      return res.status(400).json({ error: 'Ism va familiyangizni to\'liq kiriting' });
+    }
+    if (!cleanPhone) {
+      return res.status(400).json({ error: 'Telefon raqamini tanlangan davlat formatida to\'g\'ri kiriting' });
+    }
+    if (cleanPass.length < 4 || cleanPass.length > 64) {
+      return res.status(400).json({ error: 'Parol kamida 4 ta belgidan iborat bo\'lishi kerak' });
+    }
+
+    const existing = await get('SELECT id FROM users WHERE phone = ?', [cleanPhone]);
+    if (existing) {
+      return res.status(400).json({ error: 'Bu telefon raqam allaqachon ro\'yxatdan o\'tgan! "Kirish" bo\'limidan kiring.' });
+    }
+
+    const safeRole = role === 'broker' ? 'broker' : 'carrier';
+    const passHash = hashPassword(cleanPass);
+
+    const ins = await run(
+      `INSERT INTO users (full_name, phone, email, role, is_verified, password_hash) VALUES (?, ?, '', ?, 1, ?)`,
+      [cleanName, cleanPhone, safeRole, passHash]
+    );
+
+    const user = await get('SELECT * FROM users WHERE id = ?', [ins.id]);
+    const token = jwt.sign(
+      { id: user.id, role: user.role, phone: user.phone },
+      JWT_SECRET,
+      { expiresIn: remember_me ? '30d' : '24h' }
+    );
+
+    res.json({ success: true, token, user: formatUserPublic(user) });
+  } catch (err) {
+    console.error('register-password error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+app.post('/api/auth/login-password', async (req, res) => {
+  try {
+    const { phone, phone_code, password, remember_me = true } = req.body;
+    const cleanPhone = normalizePhone(phone, phone_code || '');
+    const cleanPass = typeof password === 'string' ? password.trim() : '';
+
+    if (!cleanPhone || !cleanPass) {
+      return res.status(400).json({ error: 'Telefon raqam va parolni kiriting' });
+    }
+
+    const rl = checkRateLimit(`login-pass:${cleanPhone}`, 10, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return res.status(429).json({ error: `Juda ko'p noto'g'ri urinish. ${Math.ceil(rl.retryAfterSec / 60)} daqiqadan keyin urining.` });
+    }
+
+    const user = await get('SELECT * FROM users WHERE phone = ?', [cleanPhone]);
+    if (!user || !user.password_hash || !verifyPasswordHash(cleanPass, user.password_hash)) {
+      return res.status(401).json({ error: 'Telefon raqam yoki parol noto\'g\'ri (yoki parol o\'rnatilmagan)' });
+    }
+    if (user.is_blocked) {
+      return res.status(403).json({ error: 'Sizning hisobingiz bloklangan. Administratorga murojaat qiling.' });
+    }
+
+    const token = jwt.sign(
+      { id: user.id, role: user.role, phone: user.phone },
+      JWT_SECRET,
+      { expiresIn: remember_me ? '30d' : '24h' }
+    );
+
+    res.json({ success: true, token, user: formatUserPublic(user) });
+  } catch (err) {
+    console.error('login-password error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
+
+app.post('/api/auth/telegram-widget', async (req, res) => {
+  try {
+    const { tg_user, phone, phone_code, role, full_name, remember_me = true } = req.body;
+    if (!verifyTelegramWidgetData(tg_user)) {
+      return res.status(401).json({ error: 'Telegram tasdiqlash ma\'lumotlari noto\'g\'ri yoki eskirgan' });
+    }
+
+    const tgId = String(tg_user.id);
+    let user = await get('SELECT * FROM users WHERE telegram_chat_id = ?', [tgId]);
+
+    if (user) {
+      if (user.is_blocked) {
+        return res.status(403).json({ error: 'Sizning hisobingiz bloklangan.' });
+      }
+      const token = jwt.sign(
+        { id: user.id, role: user.role, phone: user.phone },
+        JWT_SECRET,
+        { expiresIn: remember_me ? '30d' : '24h' }
+      );
+      return res.json({ success: true, token, user: formatUserPublic(user) });
+    }
+
+    // Agar yangi Telegram foydalanuvchisi hali telefon raqamini kiritmagan bo'lsa -> 1 qadamda so'raymiz
+    const cleanPhone = normalizePhone(phone || '', phone_code || '');
+    if (!cleanPhone) {
+      const tgName = sanitizeText(
+        [tg_user.first_name, tg_user.last_name].filter(Boolean).join(' ') || tg_user.username || '',
+        80
+      );
+      return res.json({
+        success: true,
+        needs_registration: true,
+        tg_name: tgName,
+      });
+    }
+
+    const existingByPhone = await get('SELECT * FROM users WHERE phone = ?', [cleanPhone]);
+    if (existingByPhone) {
+      if (existingByPhone.is_blocked) {
+        return res.status(403).json({ error: 'Sizning hisobingiz bloklangan.' });
+      }
+      await run('UPDATE users SET telegram_chat_id = ?, is_verified = 1 WHERE id = ?', [tgId, existingByPhone.id]);
+      user = await get('SELECT * FROM users WHERE id = ?', [existingByPhone.id]);
+    } else {
+      const safeRole = role === 'broker' ? 'broker' : 'carrier';
+      const targetName = sanitizeText(
+        full_name || [tg_user.first_name, tg_user.last_name].filter(Boolean).join(' ') || 'Foydalanuvchi',
+        80
+      );
+      const ins = await run(
+        `INSERT INTO users (full_name, phone, email, role, is_verified, telegram_chat_id) VALUES (?, ?, '', ?, 1, ?)`,
+        [targetName, cleanPhone, safeRole, tgId]
+      );
+      user = await get('SELECT * FROM users WHERE id = ?', [ins.id]);
+    }
+
+    const token = jwt.sign(
+      { id: user.id, role: user.role, phone: user.phone },
+      JWT_SECRET,
+      { expiresIn: remember_me ? '30d' : '24h' }
+    );
+    res.json({ success: true, token, user: formatUserPublic(user) });
+  } catch (err) {
+    console.error('telegram-widget error:', err);
+    res.status(500).json({ error: 'Server xatosi' });
+  }
+});
 
 app.post('/api/auth/admin-login', async (req, res) => {
   try {
